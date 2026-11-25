@@ -96,7 +96,6 @@ interface VirtualKeyboardProps {
     code: string;
     isFingerCorrect: boolean;
     message: string | null;
-    timestamp: number;
   } | null;
   liveProjections: FingertipProjection[];
   trails: Record<FingerId, Point2D[]>;
@@ -164,10 +163,7 @@ const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
       const w = key.w * W - 4;
       const h = key.h * H - 4;
       const isTarget = nextKey?.code === key.code;
-      const isFlashed =
-      lastFlash &&
-      lastFlash.code === key.code &&
-      performance.now() - lastFlash.timestamp < 420;
+      const isFlashed = lastFlash?.code === key.code;
       const fingerColor = FINGER_COLORS[key.finger].hex;
       const isHoming = key.code === 'KeyF' || key.code === 'KeyJ';
 
@@ -692,10 +688,6 @@ const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
   const replayFrames = activeMistake?.replayFrames ?? [];
 
   useEffect(() => {
-    setReplayFrameIdx(0);
-  }, [selectedMistakeIdx]);
-
-  useEffect(() => {
     if (replayFrames.length <= 1) return;
     const timer = setInterval(() => {
       setReplayFrameIdx((prev) => (prev + 1) % replayFrames.length);
@@ -703,7 +695,8 @@ const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
     return () => clearInterval(timer);
   }, [replayFrames.length]);
 
-  const currentReplayFrame = replayFrames[replayFrameIdx] ?? null;
+  const currentReplayFrame =
+    replayFrames.length > 0 ? replayFrames[replayFrameIdx % replayFrames.length] : null;
   const totalHandStrikes = Math.max(1, summary.leftHandStrikes + summary.rightHandStrikes);
   const leftShare = Math.round((summary.leftHandStrikes / totalHandStrikes) * 100);
   const rightShare = 100 - leftShare;
@@ -917,7 +910,10 @@ const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
       <button
       key={`${m.timestamp}_${idx}`}
       type="button"
-      onClick={() => setSelectedMistakeIdx(idx)}
+      onClick={() => {
+        setSelectedMistakeIdx(idx);
+        setReplayFrameIdx(0);
+      }}
       className={`px-2.5 py-1 rounded-lg font-mono text-xs border ${
         selectedMistakeIdx === idx
         ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
@@ -1116,10 +1112,22 @@ export function App() {
                              [persisted]
   );
 
-  // Save changes to localStorage
-  useEffect(() => {
-    savePersistedState(persisted);
-  }, [persisted]);
+  // Persist changes to localStorage on session finish or debounced state changes (and flush on page hide/unload)
+  const prevPersistedRef = useRef<PersistedAppState | null>(null);
+  const persistedRef = useRef(persisted);
+  const pendingSaveRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const flushPersistedState = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (pendingSaveRef.current) {
+      savePersistedState(persistedRef.current);
+      pendingSaveRef.current = false;
+    }
+  }, []);
 
   const keys = useMemo(() => buildKeyboardKeys(persisted.layout), [persisted.layout]);
   const homeCenters = useMemo(() => getHomeRowCenters(keys), [keys]);
@@ -1166,7 +1174,10 @@ export function App() {
   const [elapsedSec, setElapsedSec] = useState<number>(0);
 
   // Real-time Biomechanical Tracking Refs & State
+  const [records, setRecords] = useState<KeystrokeEventRecord[]>([]);
   const recordsRef = useRef<KeystrokeEventRecord[]>([]);
+  const runStatusRef = useRef<'ready' | 'running' | 'finished'>('ready');
+  const startTimeMsRef = useRef<number | null>(null);
   const lastFingerPosRef = useRef<Partial<Record<FingerId, Point2D>>>({});
   const lastKeystrokeTsRef = useRef<number | null>(null);
   const lastFingerUsedRef = useRef<FingerId | null>(null);
@@ -1178,11 +1189,60 @@ export function App() {
     code: string;
     isFingerCorrect: boolean;
     message: string | null;
-    timestamp: number;
   } | null>(null);
   const [liveProjections, setLiveProjections] = useState<FingertipProjection[]>([]);
   const [trails, setTrails] = useState<Record<FingerId, Point2D[]>>({} as Record<FingerId, Point2D[]>);
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+
+  useEffect(() => {
+    persistedRef.current = persisted;
+    if (prevPersistedRef.current === null) {
+      prevPersistedRef.current = persisted;
+      return;
+    }
+    if (prevPersistedRef.current === persisted) {
+      return;
+    }
+    prevPersistedRef.current = persisted;
+    pendingSaveRef.current = true;
+    if (runStatus === 'finished') {
+      flushPersistedState();
+      return;
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      savePersistedState(persistedRef.current);
+      pendingSaveRef.current = false;
+      saveTimerRef.current = null;
+    }, 400);
+  }, [persisted, runStatus, flushPersistedState]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPersistedState();
+      }
+    };
+    window.addEventListener('pagehide', flushPersistedState);
+    window.addEventListener('beforeunload', flushPersistedState);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPersistedState);
+      window.removeEventListener('beforeunload', flushPersistedState);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushPersistedState();
+    };
+  }, [flushPersistedState]);
+
+  useEffect(() => {
+    if (!lastFlash) return;
+    const timer = window.setTimeout(() => {
+      setLastFlash((prev) => (prev === lastFlash ? null : prev));
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [lastFlash]);
 
   // Live PiP Canvas Loop + Idle Home-Row Drift Sampler
   const pipCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1272,6 +1332,20 @@ export function App() {
   // Reset / Start New Drill
   const resetTest = useCallback(
     (overrideMode?: DrillMode) => {
+      if (runStatusRef.current === 'running' && startTimeMsRef.current !== null) {
+        const practicedSec = Math.max(0, (performance.now() - startTimeMsRef.current) / 1000);
+        if (practicedSec > 0) {
+          setPersisted((prev) => ({
+            ...prev,
+            users: prev.users.map((u) =>
+              u.id === prev.activeUserId
+                ? { ...u, cumulativeSeconds: u.cumulativeSeconds + practicedSec }
+                : u
+            ),
+          }));
+        }
+      }
+
       const targetMode = overrideMode ?? mode;
       if (overrideMode) setMode(overrideMode);
       setPromptText(
@@ -1283,12 +1357,15 @@ export function App() {
         )
       );
       setTypedText('');
+      runStatusRef.current = 'ready';
       setRunStatus('ready');
+      startTimeMsRef.current = null;
       setStartTimeMs(null);
       setElapsedSec(0);
       setLastSummary(null);
       setLastFlash(null);
       recordsRef.current = [];
+      setRecords([]);
       lastFingerPosRef.current = {};
       lastKeystrokeTsRef.current = null;
       lastFingerUsedRef.current = null;
@@ -1301,8 +1378,11 @@ export function App() {
   // Finalize Run & Compute Biomechanical Analytics
   const finishRun = useCallback(
     (finalDurationSec: number) => {
+      if (runStatusRef.current === 'finished') return;
+      runStatusRef.current = 'finished';
       setRunStatus('finished');
       const recs = recordsRef.current;
+      const safeElapsed = Math.max(0, finalDurationSec);
       const safeDur = Math.max(1, finalDurationSec);
 
       const correctChars = recs.filter((r) => r.isCharCorrect).length;
@@ -1518,41 +1598,32 @@ export function App() {
       setPersisted((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-        u.id === activeUser.id
-        ? {
-          ...u,
-          bestWpm: Math.max(u.bestWpm, netWpm),
-                              sessions: [...u.sessions, summary],
-                              weakChars: updatedWeakChars,
-                              weakBigrams: updatedWeakBigrams,
-        }
-        : u
+          u.id === activeUser.id
+            ? {
+                ...u,
+                cumulativeSeconds: u.cumulativeSeconds + safeElapsed,
+                bestWpm: Math.max(u.bestWpm, netWpm),
+                sessions: [...u.sessions, summary],
+                weakChars: updatedWeakChars,
+                weakBigrams: updatedWeakBigrams,
+              }
+            : u
         ),
       }));
     },
     [activeUser, mode, persisted.layout]
   );
 
-  // Live Timer + Cumulative Hours Ticker
+  // Live Timer
   useEffect(() => {
     if (runStatus !== 'running' || startTimeMs === null) return;
     const timedLimit =
-    mode === '15s' ? 15 : mode === '30s' ? 30 : mode === '60s' ? 60 : null;
+      mode === '15s' ? 15 : mode === '30s' ? 30 : mode === '60s' ? 60 : null;
 
     const interval = setInterval(() => {
       const now = performance.now();
       const sec = (now - startTimeMs) / 1000;
       setElapsedSec(sec);
-
-      // Increment active user's cumulative training time live
-      setPersisted((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-        u.id === prev.activeUserId
-        ? { ...u, cumulativeSeconds: u.cumulativeSeconds + 0.25 }
-        : u
-        ),
-      }));
 
       if (timedLimit !== null && sec >= timedLimit) {
         clearInterval(interval);
@@ -1607,39 +1678,48 @@ export function App() {
         return;
       }
 
-      if (runStatus === 'finished') return;
+      if (runStatusRef.current === 'finished') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       // Backspace support
       if (e.key === 'Backspace') {
         e.preventDefault();
+        if (recordsRef.current.length > 0) {
+          recordsRef.current.pop();
+          setRecords([...recordsRef.current]);
+          const prevRecord = recordsRef.current[recordsRef.current.length - 1];
+          lastFingerUsedRef.current = prevRecord ? prevRecord.detectedFinger : null;
+          lastKeystrokeTsRef.current = prevRecord ? prevRecord.timestamp : null;
+        }
         setTypedText((prev) => prev.slice(0, -1));
         return;
       }
 
       // Map printable character or Enter in code/custom mode
       let typedChar = '';
-  if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
-    typedChar = '\n';
-  } else if (e.key.length === 1) {
-    typedChar = e.key;
-  } else {
-    return;
-  }
+      if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
+        typedChar = '\n';
+      } else if (e.key.length === 1) {
+        typedChar = e.key;
+      } else {
+        return;
+      }
 
-  e.preventDefault();
+      e.preventDefault();
 
-  const now = performance.now();
-  const effectiveStart = startTimeMs ?? now;
-  if (runStatus === 'ready') {
-    setRunStatus('running');
-    setStartTimeMs(now);
-  }
+      const now = performance.now();
+      const effectiveStart = startTimeMsRef.current ?? now;
+      if (runStatusRef.current === 'ready' && startTimeMsRef.current === null) {
+        runStatusRef.current = 'running';
+        startTimeMsRef.current = now;
+        setRunStatus('running');
+        setStartTimeMs(now);
+      }
 
-  const targetIdx = typedText.length;
-  if (targetIdx >= promptText.length) return;
+      const targetIdx = recordsRef.current.length;
+      if (targetIdx >= promptText.length) return;
 
-  const expectedChar = promptText[targetIdx];
+      const expectedChar = promptText[targetIdx];
       const isCharCorrect = typedChar === expectedChar;
       const targetKey = findKeyForChar(keys, expectedChar);
       const expectedFinger = targetKey.finger;
@@ -1653,7 +1733,8 @@ export function App() {
       let replayFrames: HandLandmarkFrame[] | undefined;
 
       const interpFrame = ringBufferRef.current.interpolateAt(now);
-      if (trackerStatus === 'active' && interpFrame && homography) {
+      const hasVisionFrame = trackerStatus === 'active' && Boolean(interpFrame && homography);
+      if (hasVisionFrame && interpFrame && homography) {
         const zVels = ringBufferRef.current.estimateZVelocities(now);
         const projections = projectFingertips(
           interpFrame,
@@ -1666,47 +1747,39 @@ export function App() {
         if (matchProj) {
           currentFingerPos = { x: matchProj.normX, y: matchProj.normY };
         }
-        replayFrames = ringBufferRef.current.getRecentWindow(1400, now);
-      } else {
-        // Keystroke-Only Mode biomechanical fallback
-        const prevPos = lastFingerPosRef.current[expectedFinger] ?? homeCenters[expectedFinger];
-        const reachDist = Math.hypot(
-          (currentFingerPos.x - prevPos.x) * 15,
-                                     (currentFingerPos.y - prevPos.y) * 5
-        );
-        // Simulate occasional outer-pinky/ring drift on long reaches when webcam is off
-        if (reachDist > 2.3 && Math.random() < 0.14) {
-          detectedFinger = expectedFinger.startsWith('L-') ? 'L-Index' : 'R-Index';
-        }
       }
 
       const isFingerCorrect =
-      detectedFinger === expectedFinger ||
-      (targetKey.code === 'Space' &&
-      (detectedFinger === 'L-Thumb' || detectedFinger === 'R-Thumb'));
+        detectedFinger === expectedFinger ||
+        (targetKey.code === 'Space' &&
+          (detectedFinger === 'L-Thumb' || detectedFinger === 'R-Thumb'));
+
+      if (hasVisionFrame && !isFingerCorrect) {
+        replayFrames = ringBufferRef.current.getRecentWindow(1400, now);
+      }
 
       // Travel distance in key-width units
       const prevPos =
-      lastFingerPosRef.current[detectedFinger] ?? homeCenters[detectedFinger];
+        lastFingerPosRef.current[detectedFinger] ?? homeCenters[detectedFinger];
       const travelDistanceKeys = Math.hypot(
         (currentFingerPos.x - prevPos.x) * 15,
-                                            (currentFingerPos.y - prevPos.y) * 5
+        (currentFingerPos.y - prevPos.y) * 5
       );
       const homeAnchor = homeCenters[expectedFinger];
       const optimalDistanceKeys = Math.hypot(
         (targetKey.x + targetKey.w / 2 - homeAnchor.x) * 15,
-                                             (targetKey.y + targetKey.h / 2 - homeAnchor.y) * 5
+        (targetKey.y + targetKey.h / 2 - homeAnchor.y) * 5
       );
       lastFingerPosRef.current[detectedFinger] = currentFingerPos;
 
       const interKeyMs =
-      lastKeystrokeTsRef.current !== null ? now - lastKeystrokeTsRef.current : 140;
+        lastKeystrokeTsRef.current !== null ? now - lastKeystrokeTsRef.current : 140;
       lastKeystrokeTsRef.current = now;
 
       const isSameFingerBigram =
-      lastFingerUsedRef.current !== null &&
-      lastFingerUsedRef.current === detectedFinger &&
-      expectedChar !== ' ';
+        lastFingerUsedRef.current !== null &&
+        lastFingerUsedRef.current === detectedFinger &&
+        expectedChar !== ' ';
       lastFingerUsedRef.current = detectedFinger;
 
       // Tactile Audio Coaching + Visual Flash
@@ -1716,7 +1789,6 @@ export function App() {
           code: targetKey.code,
           isFingerCorrect: true,
           message: null,
-          timestamp: now,
         });
       } else {
         audioCoach.playWrongFingerAlert(audioMode);
@@ -1724,7 +1796,6 @@ export function App() {
           code: targetKey.code,
           isFingerCorrect: false,
           message: `Used ${detectedFinger} instead of ${expectedFinger}`,
-          timestamp: now,
         });
       }
 
@@ -1743,11 +1814,11 @@ export function App() {
         isSameFingerBigram,
         replayFrames,
       });
+      setRecords([...recordsRef.current]);
 
-      const nextTyped = typedText + typedChar;
-      setTypedText(nextTyped);
+      setTypedText((prev) => prev + typedChar);
 
-      if (nextTyped.length >= promptText.length) {
+      if (recordsRef.current.length >= promptText.length) {
         finishRun((now - effectiveStart) / 1000);
       }
     };
@@ -1760,10 +1831,7 @@ export function App() {
     showCustomModal,
     isCreatingUser,
     resetTest,
-    runStatus,
     mode,
-    startTimeMs,
-    typedText,
     promptText,
     keys,
     ringBufferRef,
@@ -1822,26 +1890,26 @@ export function App() {
   // Live Telemetry Computations
   const totalAllUsersSec = useMemo(
     () => persisted.users.reduce((acc, u) => acc + u.cumulativeSeconds, 0),
-                                   [persisted.users]
+    [persisted.users]
   );
 
   const liveWpm = useMemo(() => {
     if (elapsedSec < 0.5) return 0;
-    const correct = recordsRef.current.filter((r) => r.isCharCorrect).length;
+    const correct = records.filter((r) => r.isCharCorrect).length;
     return Math.round(correct / 5 / (elapsedSec / 60));
-  }, [elapsedSec, typedText]);
+  }, [elapsedSec, records]);
 
   const liveAccuracy = useMemo(() => {
-    if (recordsRef.current.length === 0) return 100;
-    const correct = recordsRef.current.filter((r) => r.isCharCorrect).length;
-    return Math.round((correct / recordsRef.current.length) * 100);
-  }, [typedText]);
+    if (records.length === 0) return 100;
+    const correct = records.filter((r) => r.isCharCorrect).length;
+    return Math.round((correct / records.length) * 100);
+  }, [records]);
 
   const liveFormScore = useMemo(() => {
-    if (recordsRef.current.length === 0) return 100;
-    const correctF = recordsRef.current.filter((r) => r.isFingerCorrect).length;
-    return Math.round((correctF / recordsRef.current.length) * 100);
-  }, [typedText]);
+    if (records.length === 0) return 100;
+    const correctF = records.filter((r) => r.isFingerCorrect).length;
+    return Math.round((correctF / records.length) * 100);
+  }, [records]);
 
   const nextTargetKey = useMemo(() => {
     if (runStatus === 'finished' || typedText.length >= promptText.length) return null;
@@ -1851,18 +1919,19 @@ export function App() {
   // Shadow Pacemaker Caret Position
   const effectivePacerTarget = pacerWpm === -1 ? Math.max(40, activeUser.bestWpm) : pacerWpm;
   const pacerCharIndex =
-  runStatus === 'running' && effectivePacerTarget > 0
-  ? Math.min(
-    promptText.length,
-    Math.floor(((effectivePacerTarget * 5) / 60) * elapsedSec)
-  )
-  : -1;
+    runStatus === 'running' && effectivePacerTarget > 0
+      ? Math.min(
+          promptText.length,
+          Math.floor(((effectivePacerTarget * 5) / 60) * elapsedSec)
+        )
+      : -1;
 
   const mistakeRecords = useMemo(
-    () => recordsRef.current.filter((r) => !r.isFingerCorrect),
-                                 [lastSummary]
+    () => records.filter((r) => !r.isFingerCorrect),
+    [records]
   );
 
+  const liveRunSec = runStatus === 'running' ? elapsedSec : 0;
   const isZenActive = zenMode && runStatus === 'running';
 
   return (
@@ -1933,26 +2002,30 @@ export function App() {
 
     {/* Registered Users Counter */}
     <div
-    className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-800/60 border border-zinc-800 text-zinc-300"
-    title="Local profiles & global active typist counter"
+      className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-800/60 border border-zinc-800 text-zinc-300"
+      title="Local typist profiles stored in browser"
     >
-    <Users className="w-3.5 h-3.5 text-cyan-400" />
-    <span>
-    <strong className="text-white font-mono">{persisted.users.length}</strong> Local •{' '}
-    <strong className="text-emerald-400 font-mono">1,428</strong> Active Typists
-    </span>
+      <Users className="w-3.5 h-3.5 text-cyan-400" />
+      <span>
+        <strong className="text-white font-mono">{persisted.users.length}</strong>{' '}
+        {persisted.users.length === 1 ? 'Local Profile' : 'Local Profiles'}
+      </span>
     </div>
 
     {/* Cumulative Practice Timer */}
     <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-800/60 border border-zinc-800 text-zinc-300 font-mono">
-    <Clock className="w-3.5 h-3.5 text-amber-400" />
-    <span>
-    You: <strong className="text-white">{formatHours(activeUser.cumulativeSeconds)}</strong>
-    </span>
-    <span className="text-zinc-600">|</span>
-    <span className="hidden sm:inline">
-    Total: <strong className="text-cyan-300">{formatHours(totalAllUsersSec)}</strong>
-    </span>
+      <Clock className="w-3.5 h-3.5 text-amber-400" />
+      <span>
+        You:{' '}
+        <strong className="text-white">
+          {formatHours(activeUser.cumulativeSeconds + liveRunSec)}
+        </strong>
+      </span>
+      <span className="text-zinc-600">|</span>
+      <span className="hidden sm:inline">
+        Total:{' '}
+        <strong className="text-cyan-300">{formatHours(totalAllUsersSec + liveRunSec)}</strong>
+      </span>
     </div>
 
     {/* Progress, Audio, Export/Import */}

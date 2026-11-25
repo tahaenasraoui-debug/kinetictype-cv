@@ -1,6 +1,11 @@
 # KineticType CV
 
+[![CI](https://github.com/tahaenasraoui-debug/kinetictype-cv/actions/workflows/ci.yml/badge.svg)](https://github.com/tahaenasraoui-debug/kinetictype-cv/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
+
 **Real-Time Computer Vision Touch-Typing Coach & Biomechanical Analytics Engine**
+
+**Live App:** [https://tahaenasraoui-debug.github.io/kinetictype-cv/](https://tahaenasraoui-debug.github.io/kinetictype-cv/)
 
 KineticType CV fuses 60 FPS GPU hand-landmark tracking (`@mediapipe/tasks-vision`) with OS-level `keydown` telemetry to analyze *how* you type—detecting wrong-finger reaches, measuring fingertip travel efficiency, flagging home-row drift, and dynamically generating targeted weakness drills.
 
@@ -26,10 +31,11 @@ KineticType CV fuses 60 FPS GPU hand-landmark tracking (`@mediapipe/tasks-vision
 
 ## Tech Stack
 
-- **Framework:** React 18, TypeScript, Vite
+- **Framework:** React 19, TypeScript, Vite
 - **Styling & Icons:** Tailwind CSS v4, Lucide React
 - **Computer Vision:** `@mediapipe/tasks-vision` (`HandLandmarker` WebGL/GPU delegate)
 - **Math & Geometry:** Custom DLT 3×3 Homography & Inverse Homography Solver, Temporal Ring-Buffer Interpolation
+- **Quality & Testing:** Vitest, Oxlint
 
 ---
 
@@ -62,7 +68,7 @@ kinetictype-cv/
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22+
 - A webcam positioned above/angled toward your physical keyboard *(optional—the app gracefully falls back to Keystroke-Only Mode if no camera is connected)*
 
 ### Installation
@@ -72,6 +78,14 @@ git clone https://github.com/tahaenasraoui-debug/kinetictype-cv.git
 cd kinetictype-cv
 npm install
 npm run dev
+```
+
+### Verification
+
+```bash
+npm run lint
+npm test
+npm run build
 ```
 
 ### Calibration Guide
@@ -93,4 +107,4 @@ npm run dev
 
 ## License
 
-MIT
+[MIT](LICENSE) — Copyright (c) 2026 Mohamed Taha Enasraoui

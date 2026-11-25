@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import type { CalibrationFineTune, HandLandmarkFrame, Point3D } from '../types';
+import { computeHomography } from './homography';
+import { buildKeyboardKeys } from './qwertyLayout';
+import {
+  HandRingBuffer,
+  classifyStrikingFinger,
+  computeUlnarDeviationDeg,
+  projectFingertips,
+} from './sensorFusion';
+
+function makeHand(tipOverrides: Partial<Record<number, Point3D>> = {}): Point3D[] {
+  const pts: Point3D[] = Array.from({ length: 21 }, (_, idx) => ({
+    x: 0.5,
+    y: idx === 9 ? 0.5 : 0.7,
+    z: 0,
+  }));
+  for (const [idxStr, pt] of Object.entries(tipOverrides)) {
+    const idx = Number(idxStr);
+    if (pt) pts[idx] = pt;
+  }
+  return pts;
+}
+
+const IDENTITY_H = computeHomography({
+  topLeft: { x: 0, y: 0 },
+  topRight: { x: 1, y: 0 },
+  bottomRight: { x: 1, y: 1 },
+  bottomLeft: { x: 0, y: 1 },
+})!;
+
+const ZERO_FINE_TUNE: CalibrationFineTune = {
+  offsetX: 0,
+  offsetY: 0,
+  parallaxFactor: 0,
+};
+
+describe('HandRingBuffer', () => {
+  it('handles empty buffer, eviction at maxCapacity, and clear()', () => {
+    const buf = new HandRingBuffer(3);
+    expect(buf.getLatest()).toBeNull();
+    expect(buf.interpolateAt(100)).toBeNull();
+    expect(buf.getRecentWindow(500, 1000)).toEqual([]);
+    expect(buf.estimateZVelocities(100)).toEqual({});
+
+    buf.push({ timestamp: 10, leftLandmarks: makeHand(), rightLandmarks: null });
+    buf.push({ timestamp: 20, leftLandmarks: makeHand(), rightLandmarks: null });
+    buf.push({ timestamp: 30, leftLandmarks: makeHand(), rightLandmarks: null });
+    buf.push({ timestamp: 40, leftLandmarks: makeHand(), rightLandmarks: null });
+
+    expect(buf.getLatest()?.timestamp).toBe(40);
+    expect(buf.getRecentWindow(100, 100).map((f) => f.timestamp)).toEqual([20, 30, 40]);
+
+    buf.clear();
+    expect(buf.getLatest()).toBeNull();
+  });
+
+  it('interpolates landmarks temporally and clamps out-of-range timestamps', () => {
+    const buf = new HandRingBuffer(10);
+    const frameA: HandLandmarkFrame = {
+      timestamp: 100,
+      leftLandmarks: makeHand({ 8: { x: 0.2, y: 0.4, z: 0.0 } }),
+      rightLandmarks: null,
+    };
+    const frameB: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: makeHand({ 8: { x: 0.6, y: 0.8, z: 0.08 } }),
+      rightLandmarks: makeHand({ 8: { x: 0.7, y: 0.5, z: 0.02 } }),
+    };
+
+    buf.push(frameA);
+    expect(buf.interpolateAt(150)?.timestamp).toBe(100);
+
+    buf.push(frameB);
+    expect(buf.interpolateAt(50)?.timestamp).toBe(100);
+    expect(buf.interpolateAt(250)?.timestamp).toBe(200);
+
+    const mid = buf.interpolateAt(125);
+    expect(mid).not.toBeNull();
+    expect(mid!.leftLandmarks![8].x).toBeCloseTo(0.3, 5);
+    expect(mid!.leftLandmarks![8].y).toBeCloseTo(0.5, 5);
+    expect(mid!.leftLandmarks![8].z).toBeCloseTo(0.02, 5);
+    expect(mid!.rightLandmarks![8].x).toBeCloseTo(0.7, 5);
+  });
+
+  it('estimates downward z-velocity over the 45ms window before targetTs', () => {
+    const buf = new HandRingBuffer(10);
+    buf.push({
+      timestamp: 100,
+      leftLandmarks: makeHand({ 8: { x: 0.3, y: 0.5, z: -0.02 } }),
+      rightLandmarks: makeHand({ 12: { x: 0.6, y: 0.5, z: 0.0 } }),
+    });
+    buf.push({
+      timestamp: 145,
+      leftLandmarks: makeHand({ 8: { x: 0.3, y: 0.5, z: 0.03 } }),
+      rightLandmarks: makeHand({ 12: { x: 0.6, y: 0.5, z: -0.01 } }),
+    });
+
+    const vels = buf.estimateZVelocities(145);
+    expect(vels['L-Index']).toBeCloseTo(0.05, 5);
+    expect(vels['R-Middle']).toBeCloseTo(-0.01, 5);
+  });
+});
+
+describe('sensorFusion projection & classification', () => {
+  const keys = buildKeyboardKeys('QWERTY_ANSI');
+  const keyF = keys.find((k) => k.code === 'KeyF')!;
+  const keySpace = keys.find((k) => k.code === 'Space')!;
+
+  it('projects fingertips and detects wrong-finger strikes accurately', () => {
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: makeHand({
+        8: { x: 0.1, y: 0.5, z: 0 }, // L-Index drifted left
+      }),
+      rightLandmarks: makeHand({
+        8: { x: keyF.x + keyF.w / 2, y: keyF.y + keyF.h / 2, z: 0 }, // R-Index over F
+      }),
+    };
+
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE);
+    expect(classifyStrikingFinger(keyF, projections)).toBe('R-Index');
+  });
+
+  it('uses z-velocity plunge bonus to break ties between nearby fingers', () => {
+    const cx = keyF.x + keyF.w / 2;
+    const cy = keyF.y + keyF.h / 2;
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: makeHand({
+        8: { x: cx + 0.01, y: cy, z: 0 },
+        12: { x: cx, y: cy, z: 0 },
+      }),
+      rightLandmarks: null,
+    };
+
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE, {
+      'L-Index': 0.04,
+      'L-Middle': 0.0,
+    });
+    expect(classifyStrikingFinger(keyF, projections)).toBe('L-Index');
+  });
+
+  it('falls back to expected canonical finger when projections are empty', () => {
+    expect(classifyStrikingFinger(keyF, [])).toBe('L-Index');
+  });
+
+  it('clamps horizontal distance inside the wide Spacebar span', () => {
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: makeHand({
+        4: { x: keySpace.x + 0.03, y: keySpace.y + keySpace.h / 2, z: 0 },
+      }),
+      rightLandmarks: makeHand({
+        8: { x: keySpace.x + keySpace.w / 2, y: keySpace.y - 0.1, z: 0 },
+      }),
+    };
+
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE);
+    expect(classifyStrikingFinger(keySpace, projections)).toBe('L-Thumb');
+  });
+
+  it('computes ulnar deviation angle and handles missing/short landmarks', () => {
+    expect(computeUlnarDeviationDeg(null)).toBeNull();
+    expect(computeUlnarDeviationDeg([{ x: 0, y: 0, z: 0 }])).toBeNull();
+
+    const straight = makeHand();
+    straight[0] = { x: 0.5, y: 0.8, z: 0 };
+    straight[9] = { x: 0.5, y: 0.5, z: 0 };
+    expect(computeUlnarDeviationDeg(straight)).toBeCloseTo(0, 3);
+
+    const angled = makeHand();
+    angled[0] = { x: 0.5, y: 0.8, z: 0 };
+    angled[9] = { x: 0.8, y: 0.5, z: 0 };
+    expect(computeUlnarDeviationDeg(angled)).toBeCloseTo(45, 3);
+  });
+});
