@@ -7,25 +7,43 @@
 
 **Live App:** [https://tahaenasraoui-debug.github.io/kinetictype-cv/](https://tahaenasraoui-debug.github.io/kinetictype-cv/)
 
-KineticType CV fuses 60 FPS GPU hand-landmark tracking (`@mediapipe/tasks-vision`) with OS-level `keydown` telemetry to analyze *how* you type—detecting wrong-finger reaches, measuring fingertip travel efficiency, flagging home-row drift, and dynamically generating targeted weakness drills.
+KineticType CV fuses 60 FPS MediaPipe hand-landmark tracking (`@mediapipe/tasks-vision`) with OS-level `keydown` telemetry to analyze *how* you type—detecting wrong-finger reaches, coaching opposite-hand Shift form, measuring fingertip travel efficiency, flagging home-row drift, and dynamically generating targeted weakness drills.
+
+![KineticType CV Live Demo Arena](docs/arena-demo.png)
 
 ---
 
 ## Key Features
 
-- **60 FPS MediaPipe GPU Hand Tracking:** Tracks all 21 landmarks across both hands (`numHands: 2`) with a circular ring buffer that temporally interpolates fingertip coordinates to exact `keydown` timestamps.
-- **Pure-TypeScript 4-Corner Homography Solver:** Uses Direct Linear Transformation (DLT) solved via Gaussian elimination with partial pivoting to map webcam coordinates onto normalized 2D keyboard space $[0, 1] \times [0, 1]$—with zero heavy OpenCV WASM dependencies.
-- **Interactive Calibration Studio:** Includes one-click Sobel edge-gradient auto-corner detection, draggable corner pins (`Esc`, `Backspace`, `Left Ctrl`, `Right Ctrl`), live inverse-homography ($H^{-1}$) key-grid wireframe projection, `F`/`J` fine-tuning nudges, and hover parallax compensation.
-- **Multi-Layout Support:** Switch seamlessly between **QWERTY (ANSI)**, **QWERTY (ISO)**, and **AZERTY (FR/MA)** with full canonical touch-typing finger zone mapping.
-- **Live Biomechanical Keymap & Audio Coaching:**
-  - Real-time SVG virtual keyboard with fingertip motion trails, emerald/coral strike feedback, and live wrong-finger callouts (e.g., *"Used R-Index instead of R-Middle"*).
-  - Zero-dependency Web Audio synthesizer providing subtle mechanical clicks and immediate wrong-finger coaching alerts.
-- **Post-Run Biomechanical Diagnostics:**
-  - **10-Finger Performance & SFB Matrix:** Per-finger WPM, strike latency (ms), form compliance %, and Same-Finger Bigram (SFB) vertical jump penalties.
-  - **Slow-Motion Mistake Skeleton Replay:** Frame-by-frame 21-landmark SVG replay of your hand trajectory leading into wrong-finger strikes.
-  - **Ergonomic & Fatigue Guard:** Tracks idle `F`/`J` home-row drift, ulnar wrist deviation, and late-run travel spikes.
-- **Adaptive & Developer Drill Modes:** Timed runs (`15s`, `30s`, `60s`), `50 words`, **AI Weakness Drill** (weighted by error keys and slow bigrams), **Code: TS/Rust**, **Code: Python**, and **Custom Text** with a configurable Shadow Pacemaker caret and Zen Focus Mode.
-- **Multi-User & Offline-First Persistence:** Local profile switcher, cumulative practice hours tracker, longitudinal progress sparklines, and JSON backup export/import.
+- **Zero-Hardware Interactive CV Demo Mode:** Try the full 10-finger computer vision pipeline immediately in any browser without a webcam via a simulated 21-landmark 60 FPS hand engine that responds to real keystrokes, draws motion trails, and demonstrates wrong-finger coaching & skeleton replays.
+- **60 FPS MediaPipe Hand Tracking + CPU Fallback:** Tracks all 21 landmarks across both hands (`numHands: 2`) with automatic GPU → CPU delegate fallback, `requestVideoFrameCallback` sync, camera device selector, Mirror / 180° Flip / Swap L-R orientation controls, spatial duplicate-hand disambiguation, and deferred frame-bracketed ring-buffer interpolation.
+- **Pure-TypeScript Projective Calibration Studio:**
+  - Uses Direct Linear Transformation (DLT) solved via Gaussian elimination with partial pivoting (plus 6-point least-squares normal equations) to map webcam coordinates onto normalized 2D keyboard space $[0, 1] \times [0, 1]$ with zero OpenCV WASM bloat.
+  - **4-Corner Drag & Auto-Detect:** One-click Sobel edge-gradient corner detection, draggable outer-corner pins, live $H^{-1}$ wireframe with cyan `F`/`J` homing boxes, signed hover parallax compensation, and camera latency offset tuning.
+  - **Guided 6-Key Press-to-Calibrate:** Press 6 physical keys (`1`, `=`, `Z`, `/`, `F`, `J` in your active layout) to solve an overdetermined homography straight from actual fingertip contact coordinates.
+- **6 Keyboard Layouts & 3 Physical Geometry Presets:**
+  - Switch per-profile between **QWERTY (ANSI)**, **QWERTY (ISO)**, **AZERTY (FR/MA)**, **QWERTZ (DE)**, **Colemak**, and **Dvorak** (with full L-shaped ISO Enter geometry, `Backquote` support, and `AltGr` character handling).
+  - Match your bottom row with **Full / TKL**, **60% / 65%**, or **Mac Laptop** geometry presets.
+- **60 FPS Canvas Overlay & 3-Line Auto-Scroll Arena:**
+  - Static memoized SVG keycaps paired with a dedicated 60 FPS `<canvas>` layer for fingertip dots and fading motion trails—eliminating per-frame React root re-renders.
+  - 3-line smooth auto-scrolling prompt viewport, infinite word streaming in timed modes, optional Punctuation/Numbers modifiers, Code Auto-Indent, `Ctrl+Backspace` word deletion, Shadow Pacemaker caret, and Zen Focus Mode.
+- **Honest Post-Run Biomechanical Diagnostics:**
+  - Separates Keystroke-Only runs (`N/A` for CV metrics) from CV-tracked runs so unmeasured metrics never pollute trends.
+  - Tracks honest Backspace-proof accuracy, opposite-hand Shift compliance, actual Left vs. Right hand load, 10-finger performance & Same-Finger Bigram (SFB) matrix, keyboard-plane ulnar wrist alignment, and late-run fatigue spikes.
+  - **Slow-Motion Mistake Skeleton Replay:** Projects your 21-landmark hand trajectories directly onto the 3:1 keyboard grid with `0.25×`/`0.5×`/`1×` playback controls, target key highlighting, and frame scrubber.
+- **Adaptive Drills, Multi-Profile Persistence & Offline PWA:**
+  - Exponential weakness decay on mastered characters/bigrams so **AI Weakness Drills** adapt over time.
+  - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import, and offline Service Worker caching.
+
+---
+
+## Visual Tour
+
+### Projective Calibration Studio
+![KineticType CV Calibration Studio](docs/calibration-studio.png)
+
+### Post-Run 10-Finger Matrix & Mistake Skeleton Replay
+![KineticType CV Analytics and Mistake Replay](docs/analytics-replay.png)
 
 ---
 
@@ -33,9 +51,9 @@ KineticType CV fuses 60 FPS GPU hand-landmark tracking (`@mediapipe/tasks-vision
 
 - **Framework:** React 19, TypeScript, Vite
 - **Styling & Icons:** Tailwind CSS v4, Lucide React
-- **Computer Vision:** `@mediapipe/tasks-vision` (`HandLandmarker` WebGL/GPU delegate)
-- **Math & Geometry:** Custom DLT 3×3 Homography & Inverse Homography Solver, Temporal Ring-Buffer Interpolation
-- **Quality & Testing:** Vitest, Oxlint
+- **Computer Vision:** `@mediapipe/tasks-vision` (`HandLandmarker` GPU with CPU fallback, lazily code-split)
+- **Math & Geometry:** Custom 4-point & least-squares DLT 3×3 Homography Solver, Temporal Ring-Buffer Interpolation
+- **Quality & Testing:** Vitest, Testing Library (jsdom), Oxlint, Prettier
 
 ---
 
@@ -46,21 +64,43 @@ kinetictype-cv/
 ├── index.html
 ├── package.json
 ├── vite.config.ts
+├── docs/                          # README visual showcase screenshots
+├── public/
+│   ├── favicon.svg
+│   ├── manifest.webmanifest       # PWA manifest
+│   ├── og-preview.png             # Open Graph social preview card
+│   └── sw.js                      # Offline-first Service Worker
 └── src/
     ├── index.css
-    ├── main.tsx
-    ├── App.tsx                  # Main typing arena, calibration studio & analytics UI
+    ├── main.tsx                   # App entry & Service Worker registration
+    ├── App.tsx                    # Top-level application orchestrator
+    ├── App.test.tsx               # End-to-end jsdom UI & keystroke tests
     ├── types/
-    │   └── index.ts             # Domain types for landmarks, keymaps & telemetry
+    │   └── index.ts               # Domain types for landmarks, layouts & telemetry
+    ├── components/
+    │   ├── AnalyticsReport.tsx    # Post-run diagnostics & 3:1 skeleton replay
+    │   ├── CalibrationModal.tsx   # 4-corner drag, Guided 6-key & camera controls
+    │   ├── CustomTextModal.tsx    # Custom drill text / snippet modal
+    │   ├── HeaderBar.tsx          # Layout, profile, hours, audio & backup controls
+    │   ├── ProfileModal.tsx       # Create, rename & delete typist profiles
+    │   ├── ProgressModal.tsx      # Longitudinal CV-filtered trend charts & log
+    │   ├── ToastBanner.tsx        # Backup & storage status notifications
+    │   ├── TypingArena.tsx        # 3-line auto-scrolling prompt & live HUD
+    │   ├── VirtualKeyboard.tsx    # Memoized SVG keys + 60 FPS canvas trail overlay
+    │   └── WebcamPip.tsx          # Minimizable PiP feed with skeleton overlay
     ├── hooks/
-    │   └── useHandTracker.ts    # MediaPipe GPU HandLandmarker & webcam loop
+    │   ├── useHandTracker.ts      # MediaPipe HandLandmarker, device picker & Demo CV
+    │   └── useTypingSession.ts    # Keystroke capture, Shift/AltGr & deferred CV fusion
     └── utils/
-        ├── homography.ts        # 2D projective DLT solver, H^-1 projection & auto-snap
-        ├── qwertyLayout.ts      # ANSI, ISO & AZERTY key bounding boxes & finger zones
-        ├── sensorFusion.ts      # Ring-buffer interpolation & z-depth strike classifier
-        ├── drillGenerator.ts    # Weakness-weighted word & code snippet generator
-        ├── audioCoach.ts        # Procedural Web Audio tactile feedback synthesizer
-        └── storage.ts           # Multi-user localStorage state & JSON backup helpers
+        ├── audioCoach.ts          # Procedural Web Audio tactile feedback synthesizer
+        ├── constants.ts           # Shared MediaPipe version, skeleton edges & limits
+        ├── demoHandSimulator.ts   # Zero-hardware 21-landmark hand motion simulator
+        ├── drillGenerator.ts      # Weakness-weighted word, code & streaming generator
+        ├── homography.ts          # DLT 3x3 solver, least-squares, H^-1 & auto-snap
+        ├── qwertyLayout.ts        # ANSI, ISO, AZERTY, QWERTZ, Colemak & Dvorak maps
+        ├── sensorFusion.ts        # Ring-buffer interpolation, z-plunge & ulnar angle
+        ├── sessionAnalytics.ts    # Pure analytics engine & exponential decay
+        └── storage.ts             # Multi-profile persistence, migration & validation
 ```
 
 ---
@@ -68,8 +108,9 @@ kinetictype-cv/
 ## Getting Started
 
 ### Prerequisites
+
 - Node.js 22+
-- A webcam positioned above/angled toward your physical keyboard *(optional—the app gracefully falls back to Keystroke-Only Mode if no camera is connected)*
+- A webcam positioned above/angled toward your physical keyboard *(optional—you can run **Try CV Demo Mode** with zero camera hardware or fall back to Keystroke-Only Mode)*
 
 ### Installation
 
@@ -83,15 +124,18 @@ npm run dev
 ### Verification
 
 ```bash
+npm run format:check
 npm run lint
 npm test
 npm run build
 ```
 
 ### Calibration Guide
-1. Click **Enable Webcam CV** in the top banner.
-2. Open **Calibrate** (`Ctrl/Cmd + Shift + C`) and align the 4 corner handles with the centers of **Esc**, **Backspace**, **Left Ctrl**, and **Right Ctrl** (or click **Auto-Detect Corners**).
-3. Confirm the cyan **F** and **J** wireframe boxes sit directly over your physical homing keys, then click **Save Calibration & Resume**.
+
+1. Click **Enable Webcam CV** (or **Try CV Demo Mode** to explore without hardware).
+2. Open **Calibrate** (`Ctrl/Cmd + Shift + C`) and select your camera device, physical geometry preset, and Mirror / 180° / Swap L-R orientation if needed.
+3. Either drag the 4 corner pins onto the outer edges of your 5-row typing block (or click **Auto-Detect Corners**), **or** switch to **Guided 6-Key Calibrate** and press the 6 highlighted keys directly.
+4. Confirm the cyan **F** and **J** wireframe boxes align with your physical homing keys, then click **Save Calibration & Resume**.
 
 ---
 
@@ -99,8 +143,9 @@ npm run build
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Esc` or `Tab + Enter` | Instant restart |
-| `Ctrl/Cmd + Shift + C` | Toggle 4-Corner Calibration Studio |
+| `Esc` or `Tab + Enter` | Instant restart (or close open modal) |
+| `Ctrl/Cmd + Backspace` | Delete previous word |
+| `Ctrl/Cmd + Shift + C` | Toggle Projective Calibration Studio |
 | `Ctrl/Cmd + Shift + Z` | Toggle Zen Focus Mode |
 
 ---

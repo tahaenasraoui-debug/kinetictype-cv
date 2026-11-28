@@ -4,7 +4,9 @@ import {
   applyHomography,
   autoDetectKeyboardQuad,
   computeHomography,
+  computeHomographyFromPoints,
   invertHomography,
+  quadFromHomography,
   type Matrix3x3,
 } from './homography';
 
@@ -18,8 +20,8 @@ const UNIT_QUAD: CalibrationQuad = {
 const PERSPECTIVE_QUAD: CalibrationQuad = {
   topLeft: { x: 0.14, y: 0.28 },
   topRight: { x: 0.86, y: 0.28 },
-  bottomLeft: { x: 0.10, y: 0.78 },
-  bottomRight: { x: 0.90, y: 0.78 },
+  bottomLeft: { x: 0.1, y: 0.78 },
+  bottomRight: { x: 0.9, y: 0.78 },
 };
 
 function expectPointClose(actual: Point2D, expected: Point2D, precision = 5) {
@@ -72,6 +74,37 @@ describe('homography', () => {
     }
   });
 
+  it('solves overdetermined 6-point homography and recovers outer CalibrationQuad', () => {
+    const trueH = computeHomography(PERSPECTIVE_QUAD)!;
+    const trueHinv = invertHomography(trueH)!;
+
+    const dstPts: Point2D[] = [
+      { x: 0.1, y: 0.1 },
+      { x: 0.83, y: 0.1 },
+      { x: 0.18, y: 0.7 },
+      { x: 0.78, y: 0.7 },
+      { x: 0.35, y: 0.5 },
+      { x: 0.55, y: 0.5 },
+    ];
+    const srcPts = dstPts.map((pt) => applyHomography(trueHinv, pt));
+
+    const solvedH = computeHomographyFromPoints(srcPts, dstPts);
+    expect(solvedH).not.toBeNull();
+
+    const recoveredQuad = quadFromHomography(solvedH!);
+    expect(recoveredQuad).not.toBeNull();
+    expectPointClose(recoveredQuad!.topLeft, PERSPECTIVE_QUAD.topLeft, 4);
+    expectPointClose(recoveredQuad!.topRight, PERSPECTIVE_QUAD.topRight, 4);
+    expectPointClose(recoveredQuad!.bottomLeft, PERSPECTIVE_QUAD.bottomLeft, 4);
+    expectPointClose(recoveredQuad!.bottomRight, PERSPECTIVE_QUAD.bottomRight, 4);
+  });
+
+  it('rejects insufficient or out-of-bounds homography recovery', () => {
+    expect(computeHomographyFromPoints([{ x: 0, y: 0 }], [{ x: 0, y: 0 }])).toBeNull();
+    const extremeScale: Matrix3x3 = [0.05, 0, 0, 0, 0.05, 0, 0, 0, 1];
+    expect(quadFromHomography(extremeScale)).toBeNull();
+  });
+
   it('returns null for degenerate collinear quads and singular matrices', () => {
     const collinearQuad: CalibrationQuad = {
       topLeft: { x: 0.1, y: 0.5 },
@@ -85,19 +118,27 @@ describe('homography', () => {
     expect(invertHomography(singular)).toBeNull();
   });
 
-  it('applies fine-tune offsets and hover parallax only for negative zDepth', () => {
+  it('applies fine-tune offsets and signed hover parallax only for negative zDepth', () => {
     const H = computeHomography(UNIT_QUAD)!;
-    const fineTune: CalibrationFineTune = {
+    const fineTunePos: CalibrationFineTune = {
       offsetX: 0.02,
       offsetY: -0.01,
       parallaxFactor: 0.1,
     };
 
-    const hovering = applyHomography(H, { x: 0.5, y: 0.5 }, fineTune, -0.2);
+    const hovering = applyHomography(H, { x: 0.5, y: 0.5 }, fineTunePos, -0.2);
     expectPointClose(hovering, { x: 0.52, y: 0.51 });
 
-    const pressed = applyHomography(H, { x: 0.5, y: 0.5 }, fineTune, 0.2);
+    const pressed = applyHomography(H, { x: 0.5, y: 0.5 }, fineTunePos, 0.2);
     expectPointClose(pressed, { x: 0.52, y: 0.49 });
+
+    const fineTuneNeg: CalibrationFineTune = {
+      offsetX: 0,
+      offsetY: 0,
+      parallaxFactor: -0.1,
+    };
+    const topDownHover = applyHomography(H, { x: 0.5, y: 0.5 }, fineTuneNeg, -0.2);
+    expectPointClose(topDownHover, { x: 0.5, y: 0.48 });
   });
 
   it('guards against zero projective denominator in applyHomography', () => {

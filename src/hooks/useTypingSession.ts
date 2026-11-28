@@ -1,0 +1,839 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AudioMode,
+  CalibrationFineTune,
+  DrillMode,
+  DrillOptions,
+  FingerId,
+  HandLandmarkFrame,
+  KeyDef,
+  KeystrokeEventRecord,
+  Point2D,
+  SessionSummary,
+  UserProfile,
+} from '../types';
+import { audioCoach } from '../utils/audioCoach';
+import { generateMoreWords, generateTypingPrompt } from '../utils/drillGenerator';
+import type { Matrix3x3 } from '../utils/homography';
+import { findKeyByCode, findKeyForChar, getExpectedShiftHand } from '../utils/qwertyLayout';
+import {
+  HandRingBuffer,
+  classifyStrikingFinger,
+  computeUlnarDeviationDeg,
+  projectFingertips,
+} from '../utils/sensorFusion';
+import { computeSessionSummary } from '../utils/sessionAnalytics';
+import type { TrackerStatus } from './useHandTracker';
+
+export type RunStatus = 'ready' | 'running' | 'finished';
+
+export interface FlashFeedback {
+  code: string;
+  isFingerCorrect: boolean;
+  message: string | null;
+}
+
+interface PendingRefinement {
+  timerId: number;
+  refine: () => void;
+}
+
+export interface UseTypingSessionOptions {
+  activeUser: UserProfile;
+  keys: KeyDef[];
+  homeCenters: Record<FingerId, Point2D>;
+  homography: Matrix3x3 | null;
+  fineTune: CalibrationFineTune;
+  latencyOffsetMs: number;
+  trackerStatus: TrackerStatus;
+  isDemoMode: boolean;
+  ringBufferRef: React.RefObject<HandRingBuffer>;
+  latestFrameRef: React.RefObject<HandLandmarkFrame | null>;
+  notifyDemoKeystroke: (keyDef: KeyDef) => void;
+  customText: string;
+  drillOptions: DrillOptions;
+  audioMode: AudioMode;
+  isModalOpen: boolean;
+  onToggleCalibration: () => void;
+  onToggleZen: () => void;
+  onSessionComplete: (
+    summary: SessionSummary,
+    practicedSec: number,
+    updatedWeakChars: Record<string, number>,
+    updatedWeakBigrams: Record<string, number>
+  ) => void;
+  onPartialPractice: (practicedSec: number) => void;
+}
+
+function isTimedMode(m: DrillMode): boolean {
+  return m === '15s' || m === '30s' || m === '60s';
+}
+
+export function useTypingSession({
+  activeUser,
+  keys,
+  homeCenters,
+  homography,
+  fineTune,
+  latencyOffsetMs,
+  trackerStatus,
+  isDemoMode,
+  ringBufferRef,
+  latestFrameRef,
+  notifyDemoKeystroke,
+  customText,
+  drillOptions,
+  audioMode,
+  isModalOpen,
+  onToggleCalibration,
+  onToggleZen,
+  onSessionComplete,
+  onPartialPractice,
+}: UseTypingSessionOptions) {
+  const [mode, setMode] = useState<DrillMode>('30s');
+  const [promptText, setPromptText] = useState<string>(() =>
+    generateTypingPrompt(
+      '30s',
+      activeUser.weakChars,
+      activeUser.weakBigrams,
+      customText,
+      drillOptions
+    )
+  );
+  const [typedText, setTypedText] = useState<string>('');
+  const [runStatus, setRunStatus] = useState<RunStatus>('ready');
+  const [startTimeMs, setStartTimeMs] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [records, setRecords] = useState<KeystrokeEventRecord[]>([]);
+  const [liveStats, setLiveStats] = useState<{
+    rawTotal: number;
+    rawCorrect: number;
+    visionTotal: number;
+    visionCorrect: number;
+    shiftTotal: number;
+    shiftCorrect: number;
+  }>({
+    rawTotal: 0,
+    rawCorrect: 0,
+    visionTotal: 0,
+    visionCorrect: 0,
+    shiftTotal: 0,
+    shiftCorrect: 0,
+  });
+  const [lastFlash, setLastFlash] = useState<FlashFeedback | null>(null);
+  const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [mistakeRecords, setMistakeRecords] = useState<KeystrokeEventRecord[]>([]);
+
+  const charRecordsRef = useRef<KeystrokeEventRecord[]>([]);
+  const rawRecordsRef = useRef<KeystrokeEventRecord[]>([]);
+  const promptTextRef = useRef<string>(promptText);
+  const typedTextRef = useRef<string>(typedText);
+  const runStatusRef = useRef<RunStatus>('ready');
+  const startTimeMsRef = useRef<number | null>(null);
+  const lastFingerPosRef = useRef<Partial<Record<FingerId, Point2D>>>({});
+  const lastKeystrokeTsRef = useRef<number | null>(null);
+  const lastFingerUsedRef = useRef<FingerId | null>(null);
+  const lastShiftCodeRef = useRef<'ShiftLeft' | 'ShiftRight' | null>(null);
+  const homeDriftSamplesRef = useRef<number[]>([]);
+  const ulnarSamplesRef = useRef<number[]>([]);
+  const tabPressedAtRef = useRef<number>(0);
+  const pendingRefinementsRef = useRef<Set<PendingRefinement>>(new Set());
+  const prevUserIdRef = useRef<string>(activeUser.id);
+
+  useEffect(() => {
+    promptTextRef.current = promptText;
+  }, [promptText]);
+
+  useEffect(() => {
+    typedTextRef.current = typedText;
+  }, [typedText]);
+
+  const syncLiveStats = useCallback(() => {
+    const raw = rawRecordsRef.current;
+    let rawCorrect = 0;
+    let visionTotal = 0;
+    let visionCorrect = 0;
+    let shiftTotal = 0;
+    let shiftCorrect = 0;
+    for (const r of raw) {
+      if (r.isCharCorrect) rawCorrect += 1;
+      if (r.hasVision) {
+        visionTotal += 1;
+        if (r.isFingerCorrect) visionCorrect += 1;
+      }
+      if (r.shiftExpected && r.shiftUsed) {
+        shiftTotal += 1;
+        if (r.isShiftHandCorrect) shiftCorrect += 1;
+      }
+    }
+    setLiveStats({
+      rawTotal: raw.length,
+      rawCorrect,
+      visionTotal,
+      visionCorrect,
+      shiftTotal,
+      shiftCorrect,
+    });
+  }, []);
+
+  const clearPendingRefinements = useCallback((runFlush: boolean) => {
+    pendingRefinementsRef.current.forEach((item) => {
+      window.clearTimeout(item.timerId);
+      if (runFlush) {
+        item.refine();
+      }
+    });
+    pendingRefinementsRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    return () => clearPendingRefinements(false);
+  }, [clearPendingRefinements]);
+
+  // Regenerate arena prompt when switching active profile
+  useEffect(() => {
+    if (prevUserIdRef.current === activeUser.id) return;
+    prevUserIdRef.current = activeUser.id;
+    clearPendingRefinements(false);
+    const freshPrompt = generateTypingPrompt(
+      mode,
+      activeUser.weakChars,
+      activeUser.weakBigrams,
+      customText,
+      drillOptions
+    );
+    promptTextRef.current = freshPrompt;
+    typedTextRef.current = '';
+    setPromptText(freshPrompt);
+    setTypedText('');
+    runStatusRef.current = 'ready';
+    setRunStatus('ready');
+    startTimeMsRef.current = null;
+    setStartTimeMs(null);
+    setElapsedSec(0);
+    setLastSummary(null);
+    setMistakeRecords([]);
+    setLastFlash(null);
+    charRecordsRef.current = [];
+    rawRecordsRef.current = [];
+    lastFingerPosRef.current = {};
+    lastKeystrokeTsRef.current = null;
+    lastFingerUsedRef.current = null;
+    lastShiftCodeRef.current = null;
+    homeDriftSamplesRef.current = [];
+    ulnarSamplesRef.current = [];
+    setRecords([]);
+    setLiveStats({
+      rawTotal: 0,
+      rawCorrect: 0,
+      visionTotal: 0,
+      visionCorrect: 0,
+      shiftTotal: 0,
+      shiftCorrect: 0,
+    });
+  }, [
+    activeUser.id,
+    activeUser.weakBigrams,
+    activeUser.weakChars,
+    clearPendingRefinements,
+    customText,
+    drillOptions,
+    mode,
+  ]);
+
+  // Clear flash pill after brief pulse
+  useEffect(() => {
+    if (!lastFlash) return;
+    const timer = window.setTimeout(() => {
+      setLastFlash((prev) => (prev === lastFlash ? null : prev));
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [lastFlash]);
+
+  // Active-run ergonomic & home-row drift sampler (0 overhead when idle or camera off)
+  useEffect(() => {
+    if (runStatus !== 'running' || trackerStatus !== 'active' || !homography) return;
+
+    const interval = window.setInterval(() => {
+      const frame = latestFrameRef.current;
+      if (!frame) return;
+
+      const projs = projectFingertips(frame, homography, fineTune);
+      const now = performance.now();
+
+      if (lastKeystrokeTsRef.current && now - lastKeystrokeTsRef.current > 400) {
+        const lIdx = projs.find((p) => p.finger === 'L-Index');
+        const rIdx = projs.find((p) => p.finger === 'R-Index');
+        const keyUnitW = 1 / 15;
+        if (lIdx) {
+          homeDriftSamplesRef.current.push(
+            Math.hypot(
+              (lIdx.normX - homeCenters['L-Index'].x) / keyUnitW,
+              (lIdx.normY - homeCenters['L-Index'].y) / 0.2
+            )
+          );
+        }
+        if (rIdx) {
+          homeDriftSamplesRef.current.push(
+            Math.hypot(
+              (rIdx.normX - homeCenters['R-Index'].x) / keyUnitW,
+              (rIdx.normY - homeCenters['R-Index'].y) / 0.2
+            )
+          );
+        }
+      }
+
+      const lUlnar = computeUlnarDeviationDeg(frame.leftLandmarks, homography);
+      const rUlnar = computeUlnarDeviationDeg(frame.rightLandmarks, homography);
+      if (lUlnar !== null) ulnarSamplesRef.current.push(lUlnar);
+      if (rUlnar !== null) ulnarSamplesRef.current.push(rUlnar);
+    }, 60);
+
+    return () => window.clearInterval(interval);
+  }, [runStatus, trackerStatus, homography, fineTune, homeCenters, latestFrameRef]);
+
+  const finishRun = useCallback(
+    (finalDurationSec: number) => {
+      if (runStatusRef.current === 'finished') return;
+      runStatusRef.current = 'finished';
+      setRunStatus('finished');
+
+      // Synchronously flush any buffered 50ms CV interpolations before computing analytics
+      clearPendingRefinements(true);
+
+      const rawRecs = rawRecordsRef.current;
+      const charRecs = charRecordsRef.current;
+      const hasVision = rawRecs.some((r) => r.hasVision);
+      const safeElapsed = Math.max(0, finalDurationSec);
+
+      const { summary, updatedWeakChars, updatedWeakBigrams } = computeSessionSummary({
+        mode,
+        layout: activeUser.layout,
+        durationSec: safeElapsed,
+        hasVision,
+        isDemoVision: isDemoMode,
+        rawRecords: rawRecs,
+        finalCharRecords: charRecs,
+        homeDriftSamples: homeDriftSamplesRef.current,
+        ulnarSamples: ulnarSamplesRef.current,
+        prevWeakChars: activeUser.weakChars,
+        prevWeakBigrams: activeUser.weakBigrams,
+      });
+
+      setLastSummary(summary);
+      setMistakeRecords(rawRecs.filter((r) => r.hasVision && !r.isFingerCorrect));
+      setRecords([...charRecs]);
+      syncLiveStats();
+
+      onSessionComplete(summary, safeElapsed, updatedWeakChars, updatedWeakBigrams);
+    },
+    [activeUser, clearPendingRefinements, isDemoMode, mode, onSessionComplete, syncLiveStats]
+  );
+
+  const resetTest = useCallback(
+    (overrideMode?: DrillMode, overrideOptions?: DrillOptions) => {
+      clearPendingRefinements(false);
+
+      if (runStatusRef.current === 'running' && startTimeMsRef.current !== null) {
+        const practicedSec = Math.max(0, (performance.now() - startTimeMsRef.current) / 1000);
+        if (practicedSec > 0) {
+          onPartialPractice(practicedSec);
+        }
+      }
+
+      const targetMode = overrideMode ?? mode;
+      const targetOptions = overrideOptions ?? drillOptions;
+      if (overrideMode) setMode(overrideMode);
+
+      const freshPrompt = generateTypingPrompt(
+        targetMode,
+        activeUser.weakChars,
+        activeUser.weakBigrams,
+        customText,
+        targetOptions
+      );
+
+      promptTextRef.current = freshPrompt;
+      typedTextRef.current = '';
+      setPromptText(freshPrompt);
+      setTypedText('');
+      runStatusRef.current = 'ready';
+      setRunStatus('ready');
+      startTimeMsRef.current = null;
+      setStartTimeMs(null);
+      setElapsedSec(0);
+      setLastSummary(null);
+      setMistakeRecords([]);
+      setLastFlash(null);
+      charRecordsRef.current = [];
+      rawRecordsRef.current = [];
+      setRecords([]);
+      setLiveStats({
+        rawTotal: 0,
+        rawCorrect: 0,
+        visionTotal: 0,
+        visionCorrect: 0,
+        shiftTotal: 0,
+        shiftCorrect: 0,
+      });
+      lastFingerPosRef.current = {};
+      lastKeystrokeTsRef.current = null;
+      lastFingerUsedRef.current = null;
+      lastShiftCodeRef.current = null;
+      homeDriftSamplesRef.current = [];
+      ulnarSamplesRef.current = [];
+    },
+    [
+      activeUser.weakBigrams,
+      activeUser.weakChars,
+      clearPendingRefinements,
+      customText,
+      drillOptions,
+      mode,
+      onPartialPractice,
+    ]
+  );
+
+  // Live timer
+  useEffect(() => {
+    if (runStatus !== 'running' || startTimeMs === null) return;
+    const timedLimit = mode === '15s' ? 15 : mode === '30s' ? 30 : mode === '60s' ? 60 : null;
+
+    const interval = window.setInterval(() => {
+      const now = performance.now();
+      const sec = (now - startTimeMs) / 1000;
+      setElapsedSec(sec);
+
+      if (timedLimit !== null && sec >= timedLimit) {
+        window.clearInterval(interval);
+        finishRun(timedLimit);
+      }
+    }, 200);
+
+    return () => window.clearInterval(interval);
+  }, [runStatus, startTimeMs, mode, finishRun]);
+
+  // Global Keyboard Listener
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === lastShiftCodeRef.current) {
+        lastShiftCodeRef.current = null;
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isModalOpen || e.isComposing) return;
+
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'TEXTAREA' ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'c') {
+          e.preventDefault();
+          onToggleCalibration();
+          return;
+        }
+        if (lower === 'z') {
+          e.preventDefault();
+          onToggleZen();
+          return;
+        }
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        resetTest();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        tabPressedAtRef.current = performance.now();
+        return;
+      }
+
+      if (e.key === 'Enter' && performance.now() - tabPressedAtRef.current < 800) {
+        e.preventDefault();
+        resetTest();
+        return;
+      }
+
+      if (runStatusRef.current === 'finished') return;
+
+      // Track active Shift key side for Shift-hand coaching
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        lastShiftCodeRef.current = e.code;
+        return;
+      }
+
+      // Backspace & Ctrl/Alt+Backspace word deletion (keeps rawRecordsRef append-only)
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        const currentTyped = typedTextRef.current;
+        if (currentTyped.length === 0) return;
+
+        let removeCount = 1;
+        if (e.ctrlKey || e.altKey) {
+          let idx = currentTyped.length;
+          while (idx > 0 && /\s/.test(currentTyped[idx - 1])) idx -= 1;
+          while (idx > 0 && !/\s/.test(currentTyped[idx - 1])) idx -= 1;
+          removeCount = Math.max(1, currentTyped.length - idx);
+        }
+
+        for (let i = 0; i < removeCount; i++) {
+          const popped = charRecordsRef.current.pop();
+          if (popped) popped.wasBackspaced = true;
+        }
+
+        const nextTyped = currentTyped.slice(0, currentTyped.length - removeCount);
+        typedTextRef.current = nextTyped;
+        setTypedText(nextTyped);
+        setRecords([...charRecordsRef.current]);
+
+        const prevRecord = charRecordsRef.current[charRecordsRef.current.length - 1];
+        lastFingerUsedRef.current = prevRecord ? prevRecord.detectedFinger : null;
+        lastKeystrokeTsRef.current = prevRecord ? prevRecord.timestamp : null;
+        return;
+      }
+
+      // Allow AltGr / Option-produced characters (e.g., AZERTY { } [ ] | \ @ #), block pure shortcuts
+      const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+      if (e.metaKey || (e.ctrlKey && !e.altKey && !isAltGraph)) {
+        return;
+      }
+
+      let typedChar = '';
+      if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
+        typedChar = '\n';
+      } else if (e.key.length === 1) {
+        typedChar = e.key;
+      } else {
+        return;
+      }
+
+      e.preventDefault();
+
+      const now = performance.now();
+      const effectiveStart = startTimeMsRef.current ?? now;
+      if (runStatusRef.current === 'ready' && startTimeMsRef.current === null) {
+        runStatusRef.current = 'running';
+        startTimeMsRef.current = now;
+        setRunStatus('running');
+        setStartTimeMs(now);
+      }
+
+      const currentPrompt = promptTextRef.current;
+      const targetIdx = charRecordsRef.current.length;
+      if (targetIdx >= currentPrompt.length) return;
+
+      const expectedChar = currentPrompt[targetIdx];
+      const isCharCorrect = typedChar === expectedChar;
+      const expectedKey = findKeyForChar(keys, expectedChar);
+      const actualKey = isCharCorrect
+        ? expectedKey
+        : (findKeyByCode(keys, e.code) ?? findKeyForChar(keys, typedChar));
+      const evalKey = actualKey;
+      const expectedFinger = evalKey.finger;
+
+      if (isDemoMode && trackerStatus === 'active') {
+        notifyDemoKeystroke(evalKey);
+      }
+
+      const visionTs = isDemoMode ? now : now - latencyOffsetMs;
+      const hasVision = trackerStatus === 'active' && Boolean(homography);
+      const prevPosSnapshot = { ...lastFingerPosRef.current };
+
+      const evaluateVisionAt = (
+        ts: number
+      ): {
+        hasFrame: boolean;
+        detectedFinger: FingerId;
+        isFingerCorrect: boolean;
+        fingerPos: Point2D;
+        travelDistanceKeys: number;
+        replayFrames?: HandLandmarkFrame[];
+      } => {
+        const interpFrame = ringBufferRef.current.interpolateAt(ts);
+        if (!hasVision || !interpFrame || !homography) {
+          return {
+            hasFrame: false,
+            detectedFinger: expectedFinger,
+            isFingerCorrect: true,
+            fingerPos: {
+              x: evalKey.x + evalKey.w / 2,
+              y: evalKey.y + evalKey.h / 2,
+            },
+            travelDistanceKeys: 0,
+          };
+        }
+
+        const zVels = ringBufferRef.current.estimateZVelocities(ts);
+        const projections = projectFingertips(interpFrame, homography, fineTune, zVels);
+        const detected = classifyStrikingFinger(evalKey, projections);
+        const matchProj = projections.find((p) => p.finger === detected);
+        const fingerPos: Point2D = matchProj
+          ? { x: matchProj.normX, y: matchProj.normY }
+          : { x: evalKey.x + evalKey.w / 2, y: evalKey.y + evalKey.h / 2 };
+
+        const isCorrectFinger =
+          detected === expectedFinger ||
+          (evalKey.code === 'Space' && (detected === 'L-Thumb' || detected === 'R-Thumb'));
+
+        const prevPos = prevPosSnapshot[detected] ?? homeCenters[detected];
+        const travel = Math.hypot((fingerPos.x - prevPos.x) * 15, (fingerPos.y - prevPos.y) * 5);
+
+        const replayFrames = !isCorrectFinger
+          ? ringBufferRef.current.getRecentWindow(1400, now)
+          : undefined;
+
+        return {
+          hasFrame: true,
+          detectedFinger: detected,
+          isFingerCorrect: isCorrectFinger,
+          fingerPos,
+          travelDistanceKeys: travel,
+          replayFrames,
+        };
+      };
+
+      const initialEval = evaluateVisionAt(visionTs);
+      const homeAnchor = homeCenters[expectedFinger];
+      const optimalDistanceKeys = Math.hypot(
+        (evalKey.x + evalKey.w / 2 - homeAnchor.x) * 15,
+        (evalKey.y + evalKey.h / 2 - homeAnchor.y) * 5
+      );
+
+      lastFingerPosRef.current[initialEval.detectedFinger] = initialEval.fingerPos;
+
+      const interKeyMs =
+        lastKeystrokeTsRef.current !== null ? now - lastKeystrokeTsRef.current : 140;
+      lastKeystrokeTsRef.current = now;
+
+      const isSameFingerBigram =
+        lastFingerUsedRef.current !== null &&
+        lastFingerUsedRef.current === initialEval.detectedFinger &&
+        expectedChar !== ' ';
+      lastFingerUsedRef.current = initialEval.detectedFinger;
+
+      // Shift coaching
+      const shiftExpected = getExpectedShiftHand(evalKey, typedChar);
+      const shiftUsed = e.shiftKey ? lastShiftCodeRef.current : null;
+      const isShiftHandCorrect =
+        shiftExpected && shiftUsed ? shiftExpected === shiftUsed : undefined;
+
+      // Tactile Audio Coaching + Visual Flash
+      if (!initialEval.hasFrame || initialEval.isFingerCorrect) {
+        audioCoach.playCorrectClick(audioMode);
+        const shiftWarning =
+          isShiftHandCorrect === false && shiftExpected
+            ? `Tip: use ${shiftExpected === 'ShiftLeft' ? 'Left' : 'Right'} Shift`
+            : null;
+        setLastFlash({
+          code: evalKey.code,
+          isFingerCorrect: true,
+          message: shiftWarning,
+        });
+      } else {
+        audioCoach.playWrongFingerAlert(audioMode);
+        setLastFlash({
+          code: evalKey.code,
+          isFingerCorrect: false,
+          message: `Used ${initialEval.detectedFinger} instead of ${expectedFinger}`,
+        });
+      }
+
+      const record: KeystrokeEventRecord = {
+        timestamp: now,
+        expectedChar,
+        typedChar,
+        isCharCorrect,
+        keyDef: expectedKey,
+        actualKeyDef: actualKey,
+        expectedFinger,
+        detectedFinger: initialEval.detectedFinger,
+        isFingerCorrect: initialEval.isFingerCorrect,
+        hasVision: initialEval.hasFrame,
+        travelDistanceKeys: initialEval.travelDistanceKeys,
+        optimalDistanceKeys,
+        interKeyMs,
+        isSameFingerBigram,
+        shiftExpected,
+        shiftUsed,
+        isShiftHandCorrect,
+        replayFrames: initialEval.replayFrames,
+      };
+
+      // Schedule deferred bracketed interpolation for live webcam frames
+      if (hasVision && !isDemoMode) {
+        const pendingItem: PendingRefinement = {
+          timerId: 0,
+          refine: () => {
+            if (!ringBufferRef.current.hasBracket(visionTs)) return;
+            const refined = evaluateVisionAt(visionTs);
+            if (!refined.hasFrame) return;
+            record.detectedFinger = refined.detectedFinger;
+            record.isFingerCorrect = refined.isFingerCorrect;
+            record.travelDistanceKeys = refined.travelDistanceKeys;
+            record.replayFrames = refined.replayFrames;
+            record.hasVision = true;
+          },
+        };
+        pendingItem.timerId = window.setTimeout(
+          () => {
+            pendingRefinementsRef.current.delete(pendingItem);
+            pendingItem.refine();
+            if (runStatusRef.current === 'running') {
+              setRecords([...charRecordsRef.current]);
+              syncLiveStats();
+            }
+          },
+          Math.max(45, latencyOffsetMs + 25)
+        );
+        pendingRefinementsRef.current.add(pendingItem);
+      }
+
+      charRecordsRef.current.push(record);
+      rawRecordsRef.current.push(record);
+
+      let nextTyped = typedTextRef.current + typedChar;
+
+      // Auto-indent leading spaces on newline in code modes
+      if (
+        typedChar === '\n' &&
+        isCharCorrect &&
+        drillOptions.autoIndentCode &&
+        (mode === 'code_ts' || mode === 'code_py')
+      ) {
+        let cursor = targetIdx + 1;
+        while (cursor < currentPrompt.length && currentPrompt[cursor] === ' ') {
+          const spaceKey = findKeyForChar(keys, ' ');
+          const indentRec: KeystrokeEventRecord = {
+            timestamp: now,
+            expectedChar: ' ',
+            typedChar: ' ',
+            isCharCorrect: true,
+            keyDef: spaceKey,
+            actualKeyDef: spaceKey,
+            expectedFinger: spaceKey.finger,
+            detectedFinger: spaceKey.finger,
+            isFingerCorrect: true,
+            hasVision: false,
+            travelDistanceKeys: 0,
+            optimalDistanceKeys: 0,
+            interKeyMs: 0,
+            isSameFingerBigram: false,
+          };
+          charRecordsRef.current.push(indentRec);
+          nextTyped += ' ';
+          cursor += 1;
+        }
+      }
+
+      typedTextRef.current = nextTyped;
+      setTypedText(nextTyped);
+      setRecords([...charRecordsRef.current]);
+      syncLiveStats();
+
+      // Stream additional words in timed modes so fast typists never hit an empty buffer
+      if (isTimedMode(mode) && currentPrompt.length - nextTyped.length < 120) {
+        const tailWords = currentPrompt.trimEnd().split(/\s+/);
+        const lastWord = tailWords[tailWords.length - 1] ?? '';
+        const extra = generateMoreWords(
+          40,
+          mode,
+          activeUser.weakChars,
+          activeUser.weakBigrams,
+          drillOptions,
+          lastWord
+        ).join(' ');
+        const extended = `${currentPrompt} ${extra}`;
+        promptTextRef.current = extended;
+        setPromptText(extended);
+      }
+
+      if (!isTimedMode(mode) && charRecordsRef.current.length >= promptTextRef.current.length) {
+        finishRun((now - effectiveStart) / 1000);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [
+    activeUser.weakBigrams,
+    activeUser.weakChars,
+    audioMode,
+    drillOptions,
+    fineTune,
+    finishRun,
+    homeCenters,
+    homography,
+    isDemoMode,
+    isModalOpen,
+    keys,
+    latencyOffsetMs,
+    mode,
+    notifyDemoKeystroke,
+    onToggleCalibration,
+    onToggleZen,
+    resetTest,
+    ringBufferRef,
+    syncLiveStats,
+    trackerStatus,
+  ]);
+
+  const liveWpm = useMemo(() => {
+    if (elapsedSec < 0.5) return 0;
+    const correct = records.filter((r) => r.isCharCorrect).length;
+    return Math.round(correct / 5 / (elapsedSec / 60));
+  }, [elapsedSec, records]);
+
+  const liveAccuracy = useMemo(() => {
+    if (liveStats.rawTotal === 0) return 100;
+    return Math.round((liveStats.rawCorrect / liveStats.rawTotal) * 100);
+  }, [liveStats]);
+
+  const liveFormScore = useMemo(() => {
+    if (liveStats.visionTotal === 0) return null;
+    return Math.round((liveStats.visionCorrect / liveStats.visionTotal) * 100);
+  }, [liveStats]);
+
+  const liveShiftScore = useMemo(() => {
+    if (liveStats.shiftTotal === 0) return null;
+    return Math.round((liveStats.shiftCorrect / liveStats.shiftTotal) * 100);
+  }, [liveStats]);
+
+  const nextTargetKey = useMemo(() => {
+    if (runStatus === 'finished' || typedText.length >= promptText.length) return null;
+    return findKeyForChar(keys, promptText[typedText.length]);
+  }, [runStatus, typedText.length, promptText, keys]);
+
+  return {
+    mode,
+    promptText,
+    typedText,
+    runStatus,
+    elapsedSec,
+    liveWpm,
+    liveAccuracy,
+    liveFormScore,
+    liveShiftScore,
+    nextTargetKey,
+    lastFlash,
+    lastSummary,
+    mistakeRecords,
+    resetTest,
+    finishRun,
+  };
+}

@@ -4,6 +4,7 @@ import { computeHomography } from './homography';
 import { buildKeyboardKeys } from './qwertyLayout';
 import {
   HandRingBuffer,
+  assignHandLandmarks,
   classifyStrikingFinger,
   computeUlnarDeviationDeg,
   projectFingertips,
@@ -36,19 +37,25 @@ const ZERO_FINE_TUNE: CalibrationFineTune = {
 };
 
 describe('HandRingBuffer', () => {
-  it('handles empty buffer, eviction at maxCapacity, and clear()', () => {
+  it('handles empty buffer, eviction at maxCapacity, hasBracket, and clear()', () => {
     const buf = new HandRingBuffer(3);
     expect(buf.getLatest()).toBeNull();
+    expect(buf.getLatestTimestamp()).toBeNull();
+    expect(buf.hasBracket(100)).toBe(false);
     expect(buf.interpolateAt(100)).toBeNull();
     expect(buf.getRecentWindow(500, 1000)).toEqual([]);
     expect(buf.estimateZVelocities(100)).toEqual({});
 
     buf.push({ timestamp: 10, leftLandmarks: makeHand(), rightLandmarks: null });
+    expect(buf.hasBracket(10)).toBe(false);
     buf.push({ timestamp: 20, leftLandmarks: makeHand(), rightLandmarks: null });
     buf.push({ timestamp: 30, leftLandmarks: makeHand(), rightLandmarks: null });
     buf.push({ timestamp: 40, leftLandmarks: makeHand(), rightLandmarks: null });
 
     expect(buf.getLatest()?.timestamp).toBe(40);
+    expect(buf.getLatestTimestamp()).toBe(40);
+    expect(buf.hasBracket(25)).toBe(true);
+    expect(buf.hasBracket(45)).toBe(false);
     expect(buf.getRecentWindow(100, 100).map((f) => f.timestamp)).toEqual([20, 30, 40]);
 
     buf.clear();
@@ -102,19 +109,69 @@ describe('HandRingBuffer', () => {
   });
 });
 
+describe('assignHandLandmarks', () => {
+  it('applies mirrorX, flip180, and swapHands transformations', () => {
+    const handA = makeHand({ 0: { x: 0.2, y: 0.8, z: 0 } });
+    const handB = makeHand({ 0: { x: 0.8, y: 0.8, z: 0 } });
+
+    const normal = assignHandLandmarks([handA, handB], ['Left', 'Right'], {
+      mirrorX: false,
+      flip180: false,
+      swapHands: false,
+    });
+    expect(normal.leftLandmarks![0].x).toBeCloseTo(0.2, 5);
+    expect(normal.rightLandmarks![0].x).toBeCloseTo(0.8, 5);
+
+    const mirroredSwapped = assignHandLandmarks([handA, handB], ['Left', 'Right'], {
+      mirrorX: true,
+      flip180: false,
+      swapHands: true,
+    });
+    expect(mirroredSwapped.leftLandmarks![0].x).toBeCloseTo(0.2, 5);
+    expect(mirroredSwapped.rightLandmarks![0].x).toBeCloseTo(0.8, 5);
+
+    const flipped = assignHandLandmarks([handA], ['Left'], {
+      mirrorX: false,
+      flip180: true,
+      swapHands: false,
+    });
+    expect(flipped.leftLandmarks![0].x).toBeCloseTo(0.8, 5);
+    expect(flipped.leftLandmarks![0].y).toBeCloseTo(0.2, 5);
+    expect(flipped.leftLandmarks![0].z).toBeCloseTo(0, 5);
+    expect(flipped.rightLandmarks).toBeNull();
+  });
+
+  it('disambiguates spatially by wrist X when MediaPipe assigns duplicate labels', () => {
+    const leftSide = makeHand({ 0: { x: 0.25, y: 0.7, z: 0 } });
+    const rightSide = makeHand({ 0: { x: 0.75, y: 0.7, z: 0 } });
+
+    const assigned = assignHandLandmarks([rightSide, leftSide], ['Right', 'Right'], {
+      mirrorX: false,
+      flip180: false,
+      swapHands: false,
+    });
+    expect(assigned.leftLandmarks).not.toBeNull();
+    expect(assigned.rightLandmarks).not.toBeNull();
+    expect(assigned.leftLandmarks![0].x).toBeCloseTo(0.25, 5);
+    expect(assigned.rightLandmarks![0].x).toBeCloseTo(0.75, 5);
+  });
+});
+
 describe('sensorFusion projection & classification', () => {
   const keys = buildKeyboardKeys('QWERTY_ANSI');
+  const isoKeys = buildKeyboardKeys('QWERTY_ISO');
   const keyF = keys.find((k) => k.code === 'KeyF')!;
   const keySpace = keys.find((k) => k.code === 'Space')!;
+  const isoEnter = isoKeys.find((k) => k.code === 'Enter')!;
 
   it('projects fingertips and detects wrong-finger strikes accurately', () => {
     const frame: HandLandmarkFrame = {
       timestamp: 200,
       leftLandmarks: makeHand({
-        8: { x: 0.1, y: 0.5, z: 0 }, // L-Index drifted left
+        8: { x: 0.1, y: 0.5, z: 0 },
       }),
       rightLandmarks: makeHand({
-        8: { x: keyF.x + keyF.w / 2, y: keyF.y + keyF.h / 2, z: 0 }, // R-Index over F
+        8: { x: keyF.x + keyF.w / 2, y: keyF.y + keyF.h / 2, z: 0 },
       }),
     };
 
@@ -160,7 +217,23 @@ describe('sensorFusion projection & classification', () => {
     expect(classifyStrikingFinger(keySpace, projections)).toBe('L-Thumb');
   });
 
-  it('computes ulnar deviation angle and handles missing/short landmarks', () => {
+  it('detects strikes on both upper and lower halves of L-shaped ISO Enter', () => {
+    const lowerX = isoEnter.isoLowerX! + isoEnter.isoLowerW! / 2;
+    const lowerY = isoEnter.y + isoEnter.h * 0.75;
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: null,
+      rightLandmarks: makeHand({
+        20: { x: lowerX, y: lowerY, z: 0 },
+        8: { x: 0.55, y: 0.5, z: 0 },
+      }),
+    };
+
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE);
+    expect(classifyStrikingFinger(isoEnter, projections)).toBe('R-Pinky');
+  });
+
+  it('computes ulnar deviation angle in raw and calibrated keyboard plane', () => {
     expect(computeUlnarDeviationDeg(null)).toBeNull();
     expect(computeUlnarDeviationDeg([{ x: 0, y: 0, z: 0 }])).toBeNull();
 
@@ -173,5 +246,19 @@ describe('sensorFusion projection & classification', () => {
     angled[0] = { x: 0.5, y: 0.8, z: 0 };
     angled[9] = { x: 0.8, y: 0.5, z: 0 };
     expect(computeUlnarDeviationDeg(angled)).toBeCloseTo(45, 3);
+
+    // Rotated camera quad where keyboard vertical tilts in camera space,
+    // yet hand aligned straight up keyboard column should read 0 degrees!
+    const tiltedH = computeHomography({
+      topLeft: { x: 0.2, y: 0.1 },
+      topRight: { x: 0.9, y: 0.3 },
+      bottomRight: { x: 0.8, y: 0.9 },
+      bottomLeft: { x: 0.1, y: 0.7 },
+    })!;
+    // In camera coords, midpoint of topLeft->topRight is (0.55, 0.2) and bottom midpoint is (0.45, 0.8)
+    const alignedToTiltedKb = makeHand();
+    alignedToTiltedKb[0] = { x: 0.45, y: 0.8, z: 0 };
+    alignedToTiltedKb[9] = { x: 0.55, y: 0.2, z: 0 };
+    expect(computeUlnarDeviationDeg(alignedToTiltedKb, tiltedH)).toBeCloseTo(0, 1);
   });
 });

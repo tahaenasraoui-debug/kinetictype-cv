@@ -1,0 +1,18 @@
+{
+  "name": "KineticType CV",
+  "short_name": "KineticType",
+  "description": "Real-time computer vision touch-typing coach fusing 60 FPS MediaPipe hand tracking with keystroke biomechanics and adaptive drills.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
