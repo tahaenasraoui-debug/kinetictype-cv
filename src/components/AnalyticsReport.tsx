@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, BarChart3, Flame, Hand, Pause, Play, RotateCcw, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Pause, Play } from 'lucide-react';
 import type {
   CalibrationFineTune,
   FingerId,
@@ -75,463 +75,492 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
     ? (activeMistake.actualKeyDef ?? activeMistake.keyDef)
     : null;
 
+  const trackingSource = summary.hasVision
+    ? summary.isDemoVision
+      ? 'Simulated hands'
+      : 'Camera tracking'
+    : 'Keyboard only';
+
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-5 pb-28 animate-fadeIn">
-      {/* Run Mode Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
-          <span
-            className={`px-2.5 py-1 rounded-full border font-mono font-medium ${
-              summary.hasVision
-                ? summary.isDemoVision
-                  ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
-                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400'
-            }`}
-          >
-            {summary.hasVision
-              ? summary.isDemoVision
-                ? 'Demo CV Mode Diagnostics'
-                : 'Live Webcam CV Diagnostics'
-              : 'Keystroke-Only Mode (Camera Off)'}
-          </span>
-          {summary.shiftCompliancePct !== null && (
-            <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono">
-              Opposite-Hand Shift: {summary.shiftCompliancePct}%
-            </span>
-          )}
+    <div className="w-full space-y-8 pb-12">
+      {/* Run summary header + primary CTA */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-xl font-semibold text-[#eef1f5]">
+            Run summary — {summary.totalKeystrokes} keystrokes in {summary.durationSec}s
+          </h1>
+          <p className="text-sm text-[#9aa4b2] max-w-[65ch] tabular-nums">
+            {trackingSource} · {summary.errorKeystrokes}{' '}
+            {summary.errorKeystrokes === 1 ? 'error' : 'errors'}
+            {summary.shiftCompliancePct !== null
+              ? ` · Opposite-hand Shift: ${summary.shiftCompliancePct}%`
+              : ''}
+          </p>
         </div>
-        <span className="text-zinc-500 font-mono">
-          {summary.totalKeystrokes} keystrokes • {summary.errorKeystrokes} errors •{' '}
-          {summary.durationSec}s
-        </span>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onTrainWeaknesses}
+            className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] font-medium text-sm"
+          >
+            Practice weak keys
+          </button>
+          <button
+            type="button"
+            onClick={onRestart}
+            className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium text-sm"
+          >
+            Start next run
+          </button>
+        </div>
       </div>
 
-      {/* Top KPI Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-          <div className="text-xs text-zinc-400">Net WPM</div>
-          <div className="text-3xl font-bold font-mono text-emerald-400 mt-1">{summary.netWpm}</div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Raw: {summary.rawWpm} WPM</div>
+      {/* Flat horizontal metric strip */}
+      <div className="border-y border-[#252b34] py-6 grid grid-cols-2 sm:grid-cols-5 gap-6">
+        <div>
+          <div className="text-sm text-[#9aa4b2]">Net WPM</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#10b981] mt-1">
+            {summary.netWpm}
+          </div>
+          <div className="text-xs text-[#7f8a99] tabular-nums mt-1">Raw {summary.rawWpm} WPM</div>
         </div>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-          <div className="text-xs text-zinc-400">Accuracy</div>
-          <div className="text-3xl font-bold font-mono text-white mt-1">{summary.accuracyPct}%</div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Honest keystroke rate</div>
+        <div>
+          <div className="text-sm text-[#9aa4b2]">Accuracy</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#eef1f5] mt-1">
+            {summary.accuracyPct}%
+          </div>
+          <div className="text-xs text-[#7f8a99] mt-1">Keystroke precision</div>
         </div>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-          <div className="text-xs text-zinc-400">Form Compliance</div>
+        <div>
+          <div className="text-sm text-[#9aa4b2]">Finger form</div>
           <div
-            className={`text-3xl font-bold font-mono mt-1 ${
-              summary.formCompliancePct === null ? 'text-zinc-500' : 'text-cyan-400'
+            className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
+              summary.formCompliancePct === null ? 'text-[#7f8a99]' : 'text-[#eef1f5]'
             }`}
           >
             {summary.formCompliancePct === null ? 'N/A' : `${summary.formCompliancePct}%`}
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">
-            {summary.formCompliancePct === null
-              ? 'Requires Webcam / Demo CV'
-              : 'Canonical finger match'}
+          <div className="text-xs text-[#7f8a99] mt-1">
+            {summary.formCompliancePct === null ? 'Camera off' : 'Canonical finger match'}
           </div>
         </div>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-          <div className="text-xs text-zinc-400">Rhythm Consistency</div>
-          <div className="text-3xl font-bold font-mono text-purple-400 mt-1">
+        <div>
+          <div className="text-sm text-[#9aa4b2]">Rhythm</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#eef1f5] mt-1">
             {summary.rhythmConsistencyPct}%
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Cadence smoothness</div>
+          <div className="text-xs text-[#7f8a99] mt-1">Cadence stability</div>
         </div>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-          <div className="text-xs text-zinc-400">Travel Efficiency</div>
+        <div>
+          <div className="text-sm text-[#9aa4b2]">Travel efficiency</div>
           <div
-            className={`text-3xl font-bold font-mono mt-1 ${
-              summary.efficiencyRatio === null ? 'text-zinc-500' : 'text-amber-400'
+            className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
+              summary.efficiencyRatio === null ? 'text-[#7f8a99]' : 'text-[#eef1f5]'
             }`}
           >
             {summary.efficiencyRatio === null ? 'N/A' : `${summary.efficiencyRatio}%`}
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">
+          <div className="text-xs text-[#7f8a99] tabular-nums mt-1">
             {summary.efficiencyRatio === null
-              ? 'Requires Webcam / Demo CV'
-              : `${summary.totalTravelKeys.toFixed(1)}u vs ${summary.optimalTravelKeys.toFixed(1)}u opt`}
+              ? 'Camera off'
+              : `${summary.totalTravelKeys.toFixed(1)}u vs ${summary.optimalTravelKeys.toFixed(1)}u`}
           </div>
         </div>
       </div>
 
-      {/* Middle Diagnostics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Flame className="w-4 h-4 text-rose-400" />
-            Top 3 Biomechanical Bottlenecks
-          </h3>
-          {!summary.hasVision ? (
-            <p className="text-xs text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-xl p-3">
-              Camera tracking was off during this run. Enable Webcam CV or CV Demo Mode to isolate
-              wrong-finger habits.
-            </p>
-          ) : summary.badHabits.length === 0 ? (
-            <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
-              Zero wrong-finger violations detected on this run. Clean touch-typing form!
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {summary.badHabits.map((hb, idx) => (
-                <div
-                  key={`${hb.keyLabel}_${idx}`}
-                  className="p-3 rounded-xl bg-zinc-950/80 border border-zinc-800 flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <div className="font-mono font-bold text-white">
-                      Key [{hb.keyLabel}]{' '}
-                      {hb.commonWrongFinger && (
-                        <span className="text-rose-400 font-normal">
-                          — used {hb.commonWrongFinger} instead of {hb.expectedFinger}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-zinc-400 mt-0.5">
-                      Wrong finger: {hb.wrongFingerCount}x • Avg latency:{' '}
-                      {Math.round(hb.avgLatencyMs)}ms
-                    </div>
-                  </div>
-                  <span className="px-2 py-1 rounded bg-rose-500/15 text-rose-300 font-mono font-semibold">
-                    #{idx + 1}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Hand className="w-4 h-4 text-cyan-400" />
-            {summary.hasVision ? 'Actual Hand Load (CV)' : 'Prompt Hand Split (Keys Only)'}
-          </h3>
-          <div>
-            <div className="flex justify-between text-xs text-zinc-400 mb-1.5">
-              <span>Left Hand ({leftShare}%)</span>
-              <span>Right Hand ({rightShare}%)</span>
-            </div>
-            <div className="w-full h-3 rounded-full bg-zinc-800 overflow-hidden flex">
-              <div className="bg-cyan-500 h-full" style={{ width: `${leftShare}%` }} />
-              <div className="bg-purple-500 h-full" style={{ width: `${rightShare}%` }} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-              <div className="text-zinc-400">Left Avg Latency</div>
-              <div className="text-lg font-mono font-bold text-cyan-300 mt-0.5">
-                {Math.round(summary.leftAvgLatencyMs)} ms
+      {/* Asymmetric two-column diagnostics: flat details left, focal replay right */}
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_1.35fr] gap-8 items-start">
+        <div className="space-y-8">
+          {/* Frequent wrong-finger keys */}
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold text-[#eef1f5]">Frequent wrong-finger keys</h2>
+            {!summary.hasVision ? (
+              <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+                Hand tracking was off for this run. Enable your camera or simulate hands to measure
+                finger selection.
+              </p>
+            ) : summary.badHabits.length === 0 ? (
+              <div className="p-3 rounded-lg bg-[#0f2922] border border-[#14532d] text-[#86efac] text-sm flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>All strikes matched the canonical touch-typing finger</span>
               </div>
-              <div className="text-zinc-500">{summary.leftHandStrikes} strikes</div>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-              <div className="text-zinc-400">Right Avg Latency</div>
-              <div className="text-lg font-mono font-bold text-purple-300 mt-0.5">
-                {Math.round(summary.rightAvgLatencyMs)} ms
-              </div>
-              <div className="text-zinc-500">{summary.rightHandStrikes} strikes</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Activity className="w-4 h-4 text-emerald-400" />
-            Posture, Drift & Fatigue Guard
-          </h3>
-          <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs">
-            <span className="text-zinc-400">Idle Home-Row Drift (F/J)</span>
-            <span className="font-mono font-bold text-white">
-              {summary.avgHomeRowDriftKeys !== null
-                ? `${summary.avgHomeRowDriftKeys.toFixed(2)} key-widths`
-                : 'N/A (Camera Off)'}
-            </span>
-          </div>
-          <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs">
-            <span className="text-zinc-400">Wrist Alignment Score</span>
-            <span
-              className={`font-mono font-bold ${
-                summary.ergonomicScorePct !== null ? 'text-emerald-400' : 'text-zinc-500'
-              }`}
-            >
-              {summary.ergonomicScorePct !== null
-                ? `${summary.ergonomicScorePct}%`
-                : 'N/A (Camera Off)'}
-            </span>
-          </div>
-          <div
-            className={`p-3 rounded-xl border text-xs ${
-              !summary.hasVision
-                ? 'bg-zinc-950 border-zinc-800 text-zinc-400'
-                : summary.fatigueSpikeDetected
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                  : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
-            }`}
-          >
-            {!summary.hasVision
-              ? 'Ergonomic drift & fatigue detection require live or demo hand tracking.'
-              : summary.fatigueSpikeDetected
-                ? 'Late-run travel & error drift detected — relax shoulders and reset index fingers on F & J.'
-                : 'Steady ergonomic posture maintained across the entire run.'}
-          </div>
-        </div>
-      </div>
-
-      {/* 10-Finger Performance Matrix */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
-        <h3 className="text-sm font-semibold text-white mb-3 flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-cyan-400" />
-          10-Finger Performance & Same-Finger Bigram (SFB) Matrix
-        </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-5 md:grid-cols-10 gap-2 text-xs">
-          {ALL_FINGERS.map((fId) => {
-            const st = summary.fingerBreakdown[fId];
-            const compliance =
-              st.strikes > 0 ? Math.round((st.correctStrikes / st.strikes) * 100) : 100;
-            const avgMs = st.strikes > 0 ? Math.round(st.totalLatencyMs / st.strikes) : 0;
-            return (
-              <div
-                key={fId}
-                className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex flex-col justify-between"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-[11px] text-zinc-200">{fId}</span>
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: FINGER_COLORS[fId].hex }}
-                  />
-                </div>
-                <div className="mt-2 space-y-0.5 font-mono text-[11px]">
-                  <div className="text-zinc-300">{st.strikes} hits</div>
-                  <div className="text-zinc-400">{avgMs > 0 ? `${avgMs}ms` : '—'}</div>
-                  <div className={compliance < 85 ? 'text-rose-400' : 'text-emerald-400'}>
-                    {compliance}% {summary.hasVision ? 'form' : 'acc'}
-                  </div>
-                  {st.sfbCount > 0 && (
-                    <div className="text-amber-400 text-[10px]">{st.sfbCount} SFB</div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Upgraded Slow-Motion Mistake Skeleton Replay */}
-      {mistakeRecords.length > 0 && activeMistake && activeTargetKey && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 flex flex-col md:flex-row items-stretch justify-between gap-5">
-          <div className="space-y-3 flex-1">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Play className="w-4 h-4 text-rose-400" />
-              Slow-Motion Mistake Skeleton Replay
-            </h3>
-            <p className="text-xs text-zinc-400">
-              Inspect your 21-landmark hand trajectory mapped onto the keyboard grid right before
-              striking <strong className="text-white font-mono">[{activeTargetKey.label}]</strong>{' '}
-              with <strong className="text-rose-400">{activeMistake.detectedFinger}</strong> instead
-              of <strong className="text-emerald-400">{activeMistake.expectedFinger}</strong>.
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {mistakeRecords.slice(0, 8).map((m, idx) => {
-                const mk = m.actualKeyDef ?? m.keyDef;
-                return (
-                  <button
-                    key={`${m.timestamp}_${idx}`}
-                    type="button"
-                    onClick={() => {
-                      setSelectedMistakeIdx(idx);
-                      setReplayFrameIdx(0);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-xs border ${
-                      selectedMistakeIdx === idx
-                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                    }`}
+            ) : (
+              <ul className="divide-y divide-[#252b34] border-t border-[#252b34]">
+                {summary.badHabits.map((hb, idx) => (
+                  <li
+                    key={`${hb.keyLabel}_${idx}`}
+                    className="py-3 flex items-center justify-between gap-4 text-sm"
                   >
-                    {mk.label} ({m.detectedFinger})
-                  </button>
-                );
-              })}
+                    <div>
+                      <div className="text-[#eef1f5]">
+                        <code className="font-mono font-medium">[{hb.keyLabel}]</code>
+                        {hb.commonWrongFinger && (
+                          <span className="text-[#fca5a5] ml-2">
+                            used {hb.commonWrongFinger} instead of {hb.expectedFinger}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#9aa4b2] mt-0.5 tabular-nums">
+                        {hb.wrongFingerCount}{' '}
+                        {hb.wrongFingerCount === 1 ? 'mismatch' : 'mismatches'}
+                      </div>
+                    </div>
+                    <span className="text-sm text-[#9aa4b2] tabular-nums shrink-0">
+                      {Math.round(hb.avgLatencyMs)} ms avg
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Hand load and posture */}
+          <section className="space-y-4">
+            <h2 className="text-base font-semibold text-[#eef1f5]">Hand load and posture</h2>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs text-[#9aa4b2] tabular-nums">
+                <span>
+                  Left hand {leftShare}% ({summary.leftHandStrikes} hits ·{' '}
+                  {Math.round(summary.leftAvgLatencyMs)} ms)
+                </span>
+                <span>
+                  Right hand {rightShare}% ({summary.rightHandStrikes} hits ·{' '}
+                  {Math.round(summary.rightAvgLatencyMs)} ms)
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-sm bg-[#252b34] overflow-hidden flex">
+                <div className="bg-[#10b981] h-full" style={{ width: `${leftShare}%` }} />
+                <div className="bg-[#64748b] h-full" style={{ width: `${rightShare}%` }} />
+              </div>
             </div>
 
-            {replayFrames.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 pt-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying((p) => !p)}
-                  className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex items-center gap-1"
-                >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  {isPlaying ? 'Pause' : 'Play'}
-                </button>
-                <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
-                  {([0.25, 0.5, 1] as const).map((spd) => (
+            <dl className="divide-y divide-[#252b34] border-t border-[#252b34] text-sm">
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-[#9aa4b2]">Home-row drift (F/J)</dt>
+                <dd className="text-[#eef1f5] font-medium tabular-nums">
+                  {summary.avgHomeRowDriftKeys !== null
+                    ? `${summary.avgHomeRowDriftKeys.toFixed(2)} key-widths`
+                    : 'N/A'}
+                </dd>
+              </div>
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-[#9aa4b2]">Wrist alignment</dt>
+                <dd className="text-[#eef1f5] font-medium tabular-nums">
+                  {summary.ergonomicScorePct !== null ? `${summary.ergonomicScorePct}%` : 'N/A'}
+                </dd>
+              </div>
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-[#9aa4b2]">Fatigue check</dt>
+                <dd className="flex items-center gap-1.5">
+                  {!summary.hasVision ? (
+                    <span className="text-[#7f8a99]">N/A</span>
+                  ) : summary.fatigueSpikeDetected ? (
+                    <span className="text-[#fca5a5] flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                      <span>Late-run drift detected</span>
+                    </span>
+                  ) : (
+                    <span className="text-[#86efac] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                      <span>Steady posture</span>
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+
+        {/* Focal visual: Slow-motion trajectory replay */}
+        <section className="bg-[#14171c] border border-[#252b34] rounded-xl p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-[#eef1f5]">
+              Wrong-finger trajectory replay
+            </h2>
+            <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+              {mistakeRecords.length > 0 && activeMistake && activeTargetKey ? (
+                <>
+                  Projected 21-point hand path before striking{' '}
+                  <code className="font-mono text-[#eef1f5]">[{activeTargetKey.label}]</code> with{' '}
+                  <span className="text-[#fca5a5]">{activeMistake.detectedFinger}</span> instead of{' '}
+                  <span className="text-[#86efac]">{activeMistake.expectedFinger}</span>
+                </>
+              ) : (
+                'Frame-by-frame hand posture leading into any mismatched finger strike.'
+              )}
+            </p>
+          </div>
+
+          {mistakeRecords.length > 0 && activeMistake && activeTargetKey ? (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {mistakeRecords.slice(0, 8).map((m, idx) => {
+                  const mk = m.actualKeyDef ?? m.keyDef;
+                  const active = selectedMistakeIdx === idx;
+                  return (
                     <button
-                      key={spd}
+                      key={`${m.timestamp}_${idx}`}
                       type="button"
-                      onClick={() => setPlaybackSpeed(spd)}
-                      className={`px-2 py-0.5 rounded font-mono ${
-                        playbackSpeed === spd
-                          ? 'bg-cyan-500/20 text-cyan-300'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                      onClick={() => {
+                        setSelectedMistakeIdx(idx);
+                        setReplayFrameIdx(0);
+                      }}
+                      className={`h-10 px-3 rounded-lg font-mono text-sm border ${
+                        active
+                          ? 'bg-[#2b1518] border-[#7f1d1d] text-[#fca5a5]'
+                          : 'bg-[#1c2026] border-[#3a4350] text-[#9aa4b2] hover:bg-[#252b34] hover:text-[#eef1f5]'
                       }`}
                     >
-                      {spd}×
+                      {mk.label} ({m.detectedFinger})
                     </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2 flex-1 min-w-[140px]">
-                  <input
-                    type="range"
-                    aria-label="Replay frame scrubber"
-                    min={0}
-                    max={Math.max(0, replayFrames.length - 1)}
-                    value={clampedIdx}
-                    onChange={(e) => {
-                      setIsPlaying(false);
-                      setReplayFrameIdx(parseInt(e.target.value, 10));
-                    }}
-                    className="w-full accent-rose-400"
-                  />
-                  <span className="font-mono text-zinc-400 whitespace-nowrap">
-                    {clampedIdx + 1}/{replayFrames.length}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="w-full md:w-[440px] h-56 bg-zinc-950 border border-zinc-800 rounded-xl p-2 flex flex-col items-center justify-center relative shrink-0">
-            {currentReplayFrame ? (
-              <svg
-                viewBox="-35 -25 970 420"
-                preserveAspectRatio="xMidYMid meet"
-                className="w-full h-full"
-              >
-                {/* Background Keyboard Grid (3:1 physical aspect: 900x300) */}
-                {keys.map((k) => {
-                  const isTarget = k.code === activeTargetKey.code;
-                  const fill = isTarget ? 'rgba(16, 185, 129, 0.3)' : '#18181b';
-                  const stroke = isTarget ? '#10b981' : '#27272a';
-                  const sw = isTarget ? 2.4 : 1.1;
-
-                  if (k.isIsoEnter && k.isoLowerX !== undefined && k.isoLowerW !== undefined) {
-                    const ux1 = k.x * 900 + 2;
-                    const ux2 = (k.x + k.w) * 900 - 2;
-                    const uy1 = k.y * 300 + 2;
-                    const midY = (k.y + k.h * 0.5) * 300 - 2;
-                    const lx1 = k.isoLowerX * 900 + 2;
-                    const ly2 = (k.y + k.h) * 300 - 2;
-                    const d = `M ${ux1} ${uy1} L ${ux2} ${uy1} L ${ux2} ${ly2} L ${lx1} ${ly2} L ${lx1} ${midY} L ${ux1} ${midY} Z`;
-                    return (
-                      <path
-                        key={`${k.code}_${k.x}`}
-                        d={d}
-                        fill={fill}
-                        stroke={stroke}
-                        strokeWidth={sw}
-                      />
-                    );
-                  }
-
-                  return (
-                    <rect
-                      key={`${k.code}_${k.x}`}
-                      x={k.x * 900 + 2}
-                      y={k.y * 300 + 2}
-                      width={Math.max(4, k.w * 900 - 4)}
-                      height={Math.max(8, k.h * 300 - 4)}
-                      rx={5}
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={sw}
-                    />
                   );
                 })}
+              </div>
 
-                {/* Projected 21-Landmark Hand Skeletons */}
-                {[
-                  { side: 'left' as const, hand: currentReplayFrame.leftLandmarks },
-                  { side: 'right' as const, hand: currentReplayFrame.rightLandmarks },
-                ].map(({ side, hand }) => {
-                  if (!hand) return null;
-                  const mapped = hand.map(mapReplayPoint);
-                  const expectedMeta = FINGER_TO_LANDMARK[activeMistake.expectedFinger];
-                  const detectedMeta = FINGER_TO_LANDMARK[activeMistake.detectedFinger];
+              {replayFrames.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => setIsPlaying((p) => !p)}
+                    className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] flex items-center gap-2"
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-4 h-4" strokeWidth={1.75} />
+                    ) : (
+                      <Play className="w-4 h-4" strokeWidth={1.75} />
+                    )}
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
 
-                  return (
-                    <g key={side}>
-                      {HAND_CONNECTIONS.map(([a, b], cIdx) => (
-                        <line
-                          key={cIdx}
-                          x1={mapped[a].x * 900}
-                          y1={mapped[a].y * 300}
-                          x2={mapped[b].x * 900}
-                          y2={mapped[b].y * 300}
-                          stroke={side === 'left' ? '#38bdf8' : '#a78bfa'}
-                          strokeOpacity={0.85}
-                          strokeWidth={3}
-                        />
-                      ))}
-                      {[4, 8, 12, 16, 20].map((tipIdx) => {
-                        const isExpectedTip =
-                          expectedMeta.side === side && expectedMeta.index === tipIdx;
-                        const isDetectedTip =
-                          detectedMeta.side === side && detectedMeta.index === tipIdx;
-                        return (
-                          <g key={tipIdx}>
-                            <circle
-                              cx={mapped[tipIdx].x * 900}
-                              cy={mapped[tipIdx].y * 300}
-                              r={isExpectedTip || isDetectedTip ? 9 : 5}
-                              fill={
-                                isDetectedTip ? '#f43f5e' : isExpectedTip ? '#10b981' : '#e4e4e7'
-                              }
-                              stroke="#09090b"
-                              strokeWidth={2}
+                  <div className="flex items-center gap-1">
+                    {([0.25, 0.5, 1] as const).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setPlaybackSpeed(spd)}
+                        className={`h-10 px-3 rounded-lg text-sm tabular-nums ${
+                          playbackSpeed === spd
+                            ? 'bg-[#0f2922] text-[#86efac]'
+                            : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-3 flex-1 min-w-[140px]">
+                    <input
+                      type="range"
+                      aria-label="Replay frame scrubber"
+                      min={0}
+                      max={Math.max(0, replayFrames.length - 1)}
+                      value={clampedIdx}
+                      onChange={(e) => {
+                        setIsPlaying(false);
+                        setReplayFrameIdx(parseInt(e.target.value, 10));
+                      }}
+                      className="w-full accent-emerald-500"
+                    />
+                    <span className="text-xs text-[#9aa4b2] tabular-nums whitespace-nowrap">
+                      {clampedIdx + 1}/{replayFrames.length}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="w-full bg-[#0d0f12] border border-[#252b34] rounded-lg p-3 space-y-2">
+                {currentReplayFrame ? (
+                  <div className="w-full aspect-[970/440]">
+                    <svg
+                      viewBox="-35 -25 970 440"
+                      preserveAspectRatio="xMidYMid meet"
+                      className="w-full h-full block"
+                      role="img"
+                      aria-label="Hand skeleton replay on keyboard grid"
+                    >
+                      {keys.map((k) => {
+                        const isTarget = k.code === activeTargetKey.code;
+                        const fill = isTarget ? '#0f2922' : '#1c2026';
+                        const stroke = isTarget ? '#10b981' : '#313944';
+                        const sw = isTarget ? 2.4 : 1.1;
+
+                        if (
+                          k.isIsoEnter &&
+                          k.isoLowerX !== undefined &&
+                          k.isoLowerW !== undefined
+                        ) {
+                          const ux1 = k.x * 900 + 2;
+                          const ux2 = (k.x + k.w) * 900 - 2;
+                          const uy1 = k.y * 300 + 2;
+                          const midY = (k.y + k.h * 0.5) * 300 - 2;
+                          const lx1 = k.isoLowerX * 900 + 2;
+                          const ly2 = (k.y + k.h) * 300 - 2;
+                          const d = `M ${ux1} ${uy1} L ${ux2} ${uy1} L ${ux2} ${ly2} L ${lx1} ${ly2} L ${lx1} ${midY} L ${ux1} ${midY} Z`;
+                          return (
+                            <path
+                              key={`${k.code}_${k.x}`}
+                              d={d}
+                              fill={fill}
+                              stroke={stroke}
+                              strokeWidth={sw}
                             />
+                          );
+                        }
+
+                        return (
+                          <rect
+                            key={`${k.code}_${k.x}`}
+                            x={k.x * 900 + 2}
+                            y={k.y * 300 + 2}
+                            width={Math.max(4, k.w * 900 - 4)}
+                            height={Math.max(8, k.h * 300 - 4)}
+                            rx={5}
+                            fill={fill}
+                            stroke={stroke}
+                            strokeWidth={sw}
+                          />
+                        );
+                      })}
+
+                      {[
+                        { side: 'left' as const, hand: currentReplayFrame.leftLandmarks },
+                        { side: 'right' as const, hand: currentReplayFrame.rightLandmarks },
+                      ].map(({ side, hand }) => {
+                        if (!hand) return null;
+                        const mapped = hand.map(mapReplayPoint);
+                        const expectedMeta = FINGER_TO_LANDMARK[activeMistake.expectedFinger];
+                        const detectedMeta = FINGER_TO_LANDMARK[activeMistake.detectedFinger];
+
+                        return (
+                          <g key={side}>
+                            {HAND_CONNECTIONS.map(([a, b], cIdx) => (
+                              <line
+                                key={cIdx}
+                                x1={mapped[a].x * 900}
+                                y1={mapped[a].y * 300}
+                                x2={mapped[b].x * 900}
+                                y2={mapped[b].y * 300}
+                                stroke={side === 'left' ? '#cbd5e1' : '#64748b'}
+                                strokeWidth={2.8}
+                              />
+                            ))}
+                            {[4, 8, 12, 16, 20].map((tipIdx) => {
+                              const isExpectedTip =
+                                expectedMeta.side === side && expectedMeta.index === tipIdx;
+                              const isDetectedTip =
+                                detectedMeta.side === side && detectedMeta.index === tipIdx;
+                              return (
+                                <circle
+                                  key={tipIdx}
+                                  cx={mapped[tipIdx].x * 900}
+                                  cy={mapped[tipIdx].y * 300}
+                                  r={isExpectedTip || isDetectedTip ? 9 : 4.5}
+                                  fill={
+                                    isDetectedTip
+                                      ? '#ef4444'
+                                      : isExpectedTip
+                                        ? '#10b981'
+                                        : '#e2e8f0'
+                                  }
+                                  stroke="#0d0f12"
+                                  strokeWidth={2}
+                                />
+                              );
+                            })}
                           </g>
                         );
                       })}
-                    </g>
-                  );
-                })}
-              </svg>
-            ) : (
-              <span className="text-xs text-zinc-500 text-center px-3">
-                No replay frames captured for this keystroke.
-              </span>
-            )}
-            <div className="absolute top-2 right-2 flex items-center gap-2 text-[10px] font-mono bg-zinc-900/90 px-2 py-0.5 rounded border border-zinc-800">
-              <span className="text-emerald-400">● Expected</span>
-              <span className="text-rose-400">● Detected</span>
-            </div>
-          </div>
-        </div>
-      )}
+                    </svg>
+                  </div>
+                ) : (
+                  <div className="aspect-[970/420] flex items-center justify-center text-sm text-[#7f8a99]">
+                    No trajectory frames were buffered for this keystroke
+                  </div>
+                )}
 
-      {/* Action Buttons */}
-      <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onTrainWeaknesses}
-          className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-zinc-950 font-bold text-sm shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition"
-        >
-          <Zap className="w-4 h-4" />
-          Train My Weaknesses
-        </button>
-        <button
-          type="button"
-          onClick={onRestart}
-          className="px-5 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-sm flex items-center gap-2 transition"
-        >
-          <RotateCcw className="w-4 h-4" />
-          Next Run (Tab + Enter)
-        </button>
+                <div className="flex items-center gap-4 text-xs text-[#9aa4b2] mt-2 px-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-1.5 rounded-xs bg-[#10b981] inline-block" />
+                    Expected finger
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-1.5 rounded-xs bg-[#ef4444] inline-block" />
+                    Detected finger
+                  </span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="py-12 border border-dashed border-[#252b34] rounded-lg text-center text-sm text-[#7f8a99]">
+              {summary.hasVision
+                ? 'No wrong-finger mistakes recorded in this run'
+                : 'Enable camera tracking or simulate hands to record skeleton replays'}
+            </div>
+          )}
+        </section>
       </div>
+
+      {/* Per-finger performance table */}
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-[#eef1f5]">Per-finger breakdown</h2>
+        <div className="overflow-x-auto border-t border-[#252b34]">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-[#252b34] text-[#9aa4b2]">
+              <tr>
+                <th className="py-3 px-3 font-medium">Finger</th>
+                <th className="py-3 px-3 font-medium text-right">Strikes</th>
+                <th className="py-3 px-3 font-medium text-right">Avg latency</th>
+                <th className="py-3 px-3 font-medium text-right">
+                  {summary.hasVision ? 'Form' : 'Accuracy'}
+                </th>
+                <th className="py-3 px-3 font-medium text-right">Same-finger bigrams</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#252b34] tabular-nums">
+              {ALL_FINGERS.map((fId) => {
+                const st = summary.fingerBreakdown[fId];
+                const compliance =
+                  st.strikes > 0 ? Math.round((st.correctStrikes / st.strikes) * 100) : 100;
+                const avgMs = st.strikes > 0 ? Math.round(st.totalLatencyMs / st.strikes) : 0;
+                const lowScore = st.strikes > 0 && compliance < 85;
+                return (
+                  <tr key={fId} className="hover:bg-[#1c2026] focus-within:bg-[#1c2026]">
+                    <td className="py-3 px-3 text-[#eef1f5]">
+                      <span className="flex items-center gap-2 font-medium">
+                        <span
+                          className="w-2.5 h-1.5 rounded-xs inline-block shrink-0"
+                          style={{ backgroundColor: FINGER_COLORS[fId].hex }}
+                        />
+                        {fId}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right text-[#eef1f5]">{st.strikes}</td>
+                    <td className="py-3 px-3 text-right text-[#9aa4b2]">
+                      {avgMs > 0 ? `${avgMs} ms` : '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      {lowScore ? (
+                        <span className="inline-flex items-center justify-end gap-1 text-[#fca5a5]">
+                          <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <span>{compliance}%</span>
+                        </span>
+                      ) : (
+                        <span className="text-[#eef1f5]">{compliance}%</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-right text-[#9aa4b2]">
+                      {st.sfbCount > 0 ? st.sfbCount : '0'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 };

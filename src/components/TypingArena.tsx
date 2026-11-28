@@ -44,58 +44,56 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
     }
     const el = activeCharRef.current;
     if (!el) return;
-    const lineHeightPx = isCodeOrCustom ? 30 : 40;
+    const lineHeightPx = isCodeOrCustom ? 29 : 46;
     const targetTop = Math.max(0, el.offsetTop - lineHeightPx);
     track.style.transform = `translateY(-${targetTop}px)`;
   }, [typedText.length, promptText, isCodeOrCustom]);
 
   return (
-    <div className="space-y-3">
-      {/* Live HUD Readouts */}
-      <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 px-2">
-        <div className="flex flex-wrap items-center gap-6 font-mono">
+    <section aria-label="Typing arena" className="flex flex-col gap-4">
+      {/* Live metrics grouped by space */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-baseline gap-8">
           <div>
-            <span className="text-[11px] uppercase tracking-wider text-zinc-500 block">
-              Live WPM
-            </span>
-            <span className="text-2xl font-bold text-emerald-400">{liveWpm}</span>
+            <div className="text-sm text-[#9aa4b2]">WPM</div>
+            <div className="text-[28px] leading-tight font-semibold tabular-nums text-[#10b981]">
+              {liveWpm}
+            </div>
           </div>
           <div>
-            <span className="text-[11px] uppercase tracking-wider text-zinc-500 block">
-              Accuracy
-            </span>
-            <span className="text-2xl font-bold text-white">{liveAccuracy}%</span>
+            <div className="text-sm text-[#9aa4b2]">Accuracy</div>
+            <div className="text-[28px] leading-tight font-semibold tabular-nums text-[#eef1f5]">
+              {liveAccuracy}%
+            </div>
           </div>
           <div
             title={
               liveFormScore === null
-                ? 'Enable Webcam CV or CV Demo Mode to measure finger form'
+                ? 'Enable camera or simulate hands to measure finger form'
                 : 'Canonical finger match rate'
             }
           >
-            <span className="text-[11px] uppercase tracking-wider text-zinc-500 block">
-              Form Score
-            </span>
-            <span
-              className={`text-2xl font-bold ${
-                liveFormScore === null ? 'text-zinc-500' : 'text-cyan-400'
+            <div className="text-sm text-[#9aa4b2]">Finger form</div>
+            <div
+              className={`text-[28px] leading-tight font-semibold tabular-nums ${
+                liveFormScore === null ? 'text-[#7f8a99]' : 'text-[#eef1f5]'
               }`}
             >
               {liveFormScore === null ? 'N/A' : `${liveFormScore}%`}
-            </span>
+            </div>
           </div>
           {liveShiftScore !== null && (
             <div>
-              <span className="text-[11px] uppercase tracking-wider text-zinc-500 block">
-                Shift Form
-              </span>
-              <span className="text-2xl font-bold text-purple-400">{liveShiftScore}%</span>
+              <div className="text-sm text-[#9aa4b2]">Shift form</div>
+              <div className="text-[28px] leading-tight font-semibold tabular-nums text-[#eef1f5]">
+                {liveShiftScore}%
+              </div>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-3 font-mono text-sm">
-          <span className="text-zinc-400">
+        <div className="flex items-center gap-3">
+          <span className="text-base font-medium tabular-nums text-[#9aa4b2]">
             {mode === '15s' || mode === '30s' || mode === '60s'
               ? `${Math.max(
                   0,
@@ -109,24 +107,26 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
               e.currentTarget.blur();
               onRestart();
             }}
-            title="Restart Run (Esc or Tab+Enter)"
+            title="Restart run (Esc or Tab+Enter)"
             aria-label="Restart typing run"
-            className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition"
+            className="h-10 w-10 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#9aa4b2] hover:text-[#eef1f5] flex items-center justify-center"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
-      {/* 3-Line Auto-Scrolling Monospace Typing Prompt */}
-      <div className="max-w-4xl mx-auto bg-zinc-900/50 border border-zinc-800/90 rounded-2xl p-4 sm:p-5 shadow-inner relative">
-        <div className={`overflow-hidden ${isCodeOrCustom ? 'h-[8.5rem]' : 'h-[6.5rem]'} relative`}>
+      {/* Box-free typing prompt directly on canvas */}
+      <div className="border-y border-[#252b34] py-6">
+        <div
+          className={`overflow-hidden ${isCodeOrCustom ? 'h-[9rem]' : 'h-[8.7rem]'} relative max-w-[68ch]`}
+        >
           <div
             ref={trackRef}
-            className={`font-mono leading-relaxed select-none transition-transform duration-150 ease-out ${
+            className={`font-mono select-none transition-transform duration-180 ease-[cubic-bezier(0.2,0,0,1)] ${
               isCodeOrCustom
-                ? 'text-base sm:text-lg whitespace-pre-wrap'
-                : 'text-xl sm:text-2xl tracking-wide'
+                ? 'text-lg leading-[1.6] whitespace-pre-wrap'
+                : 'text-2xl sm:text-[28px] leading-[1.65]'
             }`}
           >
             {promptChars.map((char, idx) => {
@@ -135,9 +135,9 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
               const isCurrent = idx === typedText.length;
               const isPacer = idx === pacerCharIndex;
 
-              let cls = 'text-zinc-500';
+              let cls = 'text-[#7f8a99]';
               if (isTyped) {
-                cls = isCorrect ? 'text-zinc-100' : 'text-rose-400 bg-rose-500/20 rounded';
+                cls = isCorrect ? 'text-[#eef1f5]' : 'text-[#fca5a5] bg-[#2b1518] rounded-xs';
               }
 
               const displayChar = char === '\n' ? '↵\n' : char;
@@ -149,12 +149,12 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
                   className={`relative ${cls}`}
                 >
                   {isCurrent && (
-                    <span className="absolute -left-[1px] top-0.5 bottom-0.5 w-[2.5px] bg-emerald-400 animate-pulse rounded-full" />
+                    <span className="absolute -left-[1px] top-1 bottom-1 w-[2px] bg-[#10b981]" />
                   )}
                   {isPacer && (
                     <span
-                      title="Shadow Pacemaker"
-                      className="absolute -left-[1px] top-0.5 bottom-0.5 w-[2px] bg-purple-400/70 rounded-full"
+                      title="Shadow pacemaker"
+                      className="absolute -left-[1px] top-1 bottom-1 w-[2px] bg-[#9aa4b2]"
                     />
                   )}
                   {displayChar}
@@ -163,15 +163,14 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
             })}
           </div>
         </div>
-
-        <div className="mt-3 pt-2.5 border-t border-zinc-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 font-mono">
-          <span>
-            Start typing immediately — timer triggers on first keystroke
-            {isCodeOrCustom && autoIndentCode ? ' • Auto-indent ON' : ''}
-          </span>
-          <span>Esc or Tab+Enter to restart • Ctrl+Bksp word delete</span>
-        </div>
       </div>
-    </div>
+
+      <p className="text-sm text-[#7f8a99]">
+        {typedText.length === 0 ? 'Start typing to begin · ' : ''}
+        Press <code className="font-mono text-[#9aa4b2]">Esc</code> to restart ·{' '}
+        <code className="font-mono text-[#9aa4b2]">Ctrl+Backspace</code> deletes a word
+        {isCodeOrCustom && autoIndentCode ? ' · Auto-indent on' : ''}
+      </p>
+    </section>
   );
 };

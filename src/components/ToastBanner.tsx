@@ -17,25 +17,25 @@ export const ToastBanner: React.FC<ToastBannerProps> = ({ toast, onDismiss }) =>
   return (
     <div
       role="status"
-      className={`fixed bottom-4 left-4 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl flex items-center gap-2.5 text-xs ${
+      className={`fixed bottom-4 left-4 z-50 max-w-sm px-4 py-2.5 rounded-xl border shadow-xl flex items-center gap-3 text-sm ${
         toast.kind === 'success'
-          ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
-          : 'bg-zinc-900 border-rose-500/40 text-rose-300'
+          ? 'bg-[#0f2922] border-[#14532d] text-[#86efac]'
+          : 'bg-[#2b1518] border-[#7f1d1d] text-[#fca5a5]'
       }`}
     >
       {toast.kind === 'success' ? (
-        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
       ) : (
-        <AlertCircle className="w-4 h-4 shrink-0" />
+        <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
       )}
       <span className="flex-1">{toast.text}</span>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="p-0.5 text-zinc-400 hover:text-white"
+        className="h-10 w-10 -mr-2 rounded-lg opacity-80 hover:opacity-100 flex items-center justify-center shrink-0"
       >
-        <X className="w-3.5 h-3.5" />
+        <X className="w-4 h-4" strokeWidth={1.75} />
       </button>
     </div>
   );

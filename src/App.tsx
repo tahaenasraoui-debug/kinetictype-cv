@@ -1,17 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Camera,
-  CameraOff,
-  Crosshair,
-  Eye,
-  EyeOff,
-  FileCode2,
-  Gauge,
-  Hash,
-  Sliders,
-  Sparkles,
-  Type,
-} from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { AnalyticsReport } from './components/AnalyticsReport';
 import { CalibrationModal } from './components/CalibrationModal';
 import { CustomTextModal } from './components/CustomTextModal';
@@ -48,6 +36,17 @@ import {
   savePersistedState,
   validateImportedState,
 } from './utils/storage';
+
+const DRILL_MODES: { id: DrillMode; label: string }[] = [
+  { id: '15s', label: '15s' },
+  { id: '30s', label: '30s' },
+  { id: '60s', label: '60s' },
+  { id: '50w', label: '50 words' },
+  { id: 'weakness', label: 'Weakness drill' },
+  { id: 'code_ts', label: 'TypeScript & Rust' },
+  { id: 'code_py', label: 'Python' },
+  { id: 'custom', label: 'Custom text' },
+];
 
 export function App() {
   const [persisted, setPersisted] = useState<PersistedAppState>(() => loadPersistedState());
@@ -233,7 +232,7 @@ export function App() {
       const res = savePersistedState(persistedRef.current);
       pendingSaveRef.current = false;
       if (!res.ok) {
-        showToast('error', res.error ?? 'Failed to persist local state.');
+        showToast('error', res.error ?? 'Failed to persist local state');
       }
     }
   }, [showToast]);
@@ -261,7 +260,7 @@ export function App() {
       pendingSaveRef.current = false;
       saveTimerRef.current = null;
       if (!res.ok) {
-        showToast('error', res.error ?? 'Browser storage quota exceeded.');
+        showToast('error', res.error ?? 'Browser storage quota exceeded');
       }
     }, 400);
   }, [persisted, runStatus, flushPersistedState, showToast]);
@@ -283,7 +282,6 @@ export function App() {
     };
   }, [flushPersistedState]);
 
-  // Profile field updaters
   const updateActiveUser = useCallback(
     (patch: {
       layout?: KeyboardLayoutId;
@@ -300,7 +298,6 @@ export function App() {
     []
   );
 
-  // Export / Import JSON Backup with strict validation
   const handleExportBackup = () => {
     const blob = new Blob([JSON.stringify(persisted, null, 2)], {
       type: 'application/json',
@@ -311,7 +308,7 @@ export function App() {
     a.download = `kinetictype-cv-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('success', 'Exported KineticType CV backup JSON.');
+    showToast('success', 'Exported JSON backup');
   };
 
   const handleImportBackup = (file: File) => {
@@ -325,9 +322,9 @@ export function App() {
           return;
         }
         setPersisted(result.state);
-        showToast('success', `Imported ${result.state.users.length} profile(s) cleanly.`);
+        showToast('success', `Imported ${result.state.users.length} profile(s)`);
       } catch {
-        showToast('error', 'Could not parse JSON backup file.');
+        showToast('error', 'Could not parse JSON backup file');
       }
     };
     reader.readAsText(file);
@@ -342,7 +339,6 @@ export function App() {
     resetTest(undefined, nextOpts);
   };
 
-  // Shadow Pacemaker Caret Position
   const effectivePacerTarget = pacerWpm === -1 ? Math.max(40, activeUser.bestWpm) : pacerWpm;
   const pacerCharIndex =
     runStatus === 'running' && effectivePacerTarget > 0
@@ -355,7 +351,7 @@ export function App() {
   const isWordMode = !isCodeMode && mode !== 'custom';
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
+    <div className="min-h-screen bg-[#0d0f12] text-[#eef1f5] flex flex-col">
       <HeaderBar
         isZenActive={isZenActive}
         users={persisted.users}
@@ -375,20 +371,27 @@ export function App() {
         onImportBackup={handleImportBackup}
       />
 
-      {/* Keystroke-Only / Webcam CV + Zero-Hardware Demo Banner */}
+      {/* Camera setup strip */}
       {trackerStatus !== 'active' && !isZenActive && (
-        <div className="bg-zinc-900/70 border-b border-zinc-800 px-4 py-2">
-          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-zinc-300">
-              <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>
-                {trackerStatus === 'loading'
-                  ? 'Initializing MediaPipe HandLandmarker (60 FPS)...'
-                  : trackerError
-                    ? `Keystroke-Only Mode (${trackerError}).`
-                    : 'Keystroke-Only Mode — point your webcam at the keyboard or try Demo CV Mode without a camera.'}
-              </span>
-            </div>
+        <div className="bg-[#14171c] border-b border-[#252b34] px-6 py-3">
+          <div className="max-w-[960px] mx-auto flex flex-wrap items-center justify-between gap-4">
+            {trackerStatus === 'loading' ? (
+              <p className="text-sm text-[#9aa4b2] flex items-center gap-2 max-w-[65ch]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#10b981] shrink-0" />
+                <span>Loading hand-tracking model</span>
+              </p>
+            ) : trackerError ? (
+              <p className="text-sm text-[#fca5a5] bg-[#2b1518] border border-[#7f1d1d] rounded-lg px-3 py-1.5 flex items-center gap-2 max-w-[65ch]">
+                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>Keyboard-only mode: {trackerError}</span>
+              </p>
+            ) : (
+              <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+                Keyboard-only mode. Point a camera at your keys to track finger form, or simulate
+                hands.
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -397,10 +400,9 @@ export function App() {
                   startCamera();
                 }}
                 disabled={trackerStatus === 'loading'}
-                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 transition"
+                className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] disabled:opacity-50 text-[#041f15] font-medium text-sm"
               >
-                <Camera className="w-3.5 h-3.5" />
-                Enable Webcam CV
+                Enable camera
               </button>
               <button
                 type="button"
@@ -409,10 +411,9 @@ export function App() {
                   setShowPip(true);
                   startDemoMode();
                 }}
-                className="px-3 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 font-semibold flex items-center gap-1.5 transition"
+                className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium text-sm"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-300" />
-                Try CV Demo Mode
+                Simulate hands
               </button>
               <button
                 type="button"
@@ -420,65 +421,50 @@ export function App() {
                   e.currentTarget.blur();
                   setShowCalibModal(true);
                 }}
-                className="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 flex items-center gap-1.5"
+                className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] text-sm font-medium"
               >
-                <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
-                Calibrate Corners
+                Calibrate
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-3 flex flex-col justify-between gap-3">
-        {/* Mode Bar & Vision Controls */}
+      {/* Main content area */}
+      <main className="flex-1 max-w-[960px] w-full mx-auto px-6 py-6 flex flex-col gap-8">
+        {/* Mode & session controls grouped by whitespace */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 transition-opacity duration-300 ${
-            isZenActive ? 'opacity-15 hover:opacity-100' : 'opacity-100'
+          className={`flex flex-wrap items-center justify-between gap-4 transition-opacity duration-200 ${
+            isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
           }`}
         >
-          {/* Drill Modes */}
-          <div className="flex flex-wrap items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-xl text-xs">
-            {(
-              [
-                { id: '15s', label: '15s' },
-                { id: '30s', label: '30s' },
-                { id: '60s', label: '60s' },
-                { id: '50w', label: '50 words' },
-                { id: 'weakness', label: 'AI Weakness Drill' },
-                { id: 'code_ts', label: 'Code: TS/Rust' },
-                { id: 'code_py', label: 'Code: Python' },
-                { id: 'custom', label: 'Custom Text' },
-              ] as { id: DrillMode; label: string }[]
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (m.id === 'custom') {
-                    setShowCustomModal(true);
-                  }
-                  resetTest(m.id);
-                }}
-                className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1 ${
-                  mode === m.id
-                    ? 'bg-zinc-800 text-emerald-400 shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {m.id === 'weakness' && <Sparkles className="w-3 h-3 text-cyan-400" />}
-                {(m.id === 'code_ts' || m.id === 'code_py') && (
-                  <FileCode2 className="w-3 h-3 text-purple-400" />
-                )}
-                {m.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-1">
+            {DRILL_MODES.map((m) => {
+              const active = mode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (m.id === 'custom') {
+                      setShowCustomModal(true);
+                    }
+                    resetTest(m.id);
+                  }}
+                  className={`h-10 px-3 rounded-lg text-sm font-medium ${
+                    active
+                      ? 'bg-[#0f2922] text-[#86efac]'
+                      : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Modifiers, Shadow Pacer, Zen Mode & Calibration */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             {isWordMode && (
               <>
                 <button
@@ -487,13 +473,12 @@ export function App() {
                     e.currentTarget.blur();
                     toggleDrillOption('includePunctuation');
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl border font-medium flex items-center gap-1 ${
+                  className={`h-10 px-3 rounded-lg border font-medium ${
                     persisted.drillOptions.includePunctuation
-                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                      : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
                   }`}
                 >
-                  <Type className="w-3 h-3" />
                   Punctuation
                 </button>
                 <button
@@ -502,13 +487,12 @@ export function App() {
                     e.currentTarget.blur();
                     toggleDrillOption('includeNumbers');
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl border font-medium flex items-center gap-1 ${
+                  className={`h-10 px-3 rounded-lg border font-medium ${
                     persisted.drillOptions.includeNumbers
-                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                      : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
                   }`}
                 >
-                  <Hash className="w-3 h-3" />
                   Numbers
                 </button>
               </>
@@ -521,49 +505,45 @@ export function App() {
                   e.currentTarget.blur();
                   toggleDrillOption('autoIndentCode');
                 }}
-                className={`px-2.5 py-1.5 rounded-xl border font-medium ${
+                className={`h-10 px-3 rounded-lg border font-medium ${
                   persisted.drillOptions.autoIndentCode
-                    ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                    : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
                 }`}
               >
-                Auto-Indent: {persisted.drillOptions.autoIndentCode ? 'ON' : 'OFF'}
+                Auto-indent
               </button>
             )}
 
-            <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5">
-              <Gauge className="w-3.5 h-3.5 text-purple-400" />
-              <span className="text-zinc-400">Pacer:</span>
-              <select
-                aria-label="Shadow Pacemaker WPM"
-                value={pacerWpm}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  e.currentTarget.blur();
-                  setPacerWpm(val);
-                }}
-                className="bg-transparent text-zinc-200 font-mono focus:outline-none"
-              >
-                <option value={0} className="bg-zinc-900">
-                  Off
-                </option>
-                <option value={-1} className="bg-zinc-900">
-                  PB ({activeUser.bestWpm || 40})
-                </option>
-                <option value={60} className="bg-zinc-900">
-                  60 WPM
-                </option>
-                <option value={80} className="bg-zinc-900">
-                  80 WPM
-                </option>
-                <option value={100} className="bg-zinc-900">
-                  100 WPM
-                </option>
-                <option value={120} className="bg-zinc-900">
-                  120 WPM
-                </option>
-              </select>
-            </div>
+            <select
+              aria-label="Shadow Pacemaker WPM"
+              value={pacerWpm}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                e.currentTarget.blur();
+                setPacerWpm(val);
+              }}
+              className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] tabular-nums"
+            >
+              <option value={0} className="bg-[#14171c]">
+                Pacer: off
+              </option>
+              <option value={-1} className="bg-[#14171c]">
+                Pacer: PB ({activeUser.bestWpm || 40})
+              </option>
+              <option value={60} className="bg-[#14171c]">
+                Pacer: 60 WPM
+              </option>
+              <option value={80} className="bg-[#14171c]">
+                Pacer: 80 WPM
+              </option>
+              <option value={100} className="bg-[#14171c]">
+                Pacer: 100 WPM
+              </option>
+              <option value={120} className="bg-[#14171c]">
+                Pacer: 120 WPM
+              </option>
+            </select>
 
             <button
               type="button"
@@ -571,13 +551,12 @@ export function App() {
                 e.currentTarget.blur();
                 setZenMode((z) => !z);
               }}
-              className={`px-3 py-1.5 rounded-xl border font-medium flex items-center gap-1.5 ${
+              className={`h-10 px-3 rounded-lg border font-medium ${
                 zenMode
-                  ? 'bg-purple-500/20 border-purple-500/40 text-purple-300'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                  : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              {zenMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               Zen
             </button>
 
@@ -587,15 +566,14 @@ export function App() {
                 e.currentTarget.blur();
                 setShowCalibModal(true);
               }}
-              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-medium flex items-center gap-1.5"
+              className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium"
             >
-              <Sliders className="w-3.5 h-3.5 text-emerald-400" />
               Calibrate
             </button>
           </div>
         </div>
 
-        {/* Active Typing Arena OR Post-Run Analytics */}
+        {/* Active typing arena OR post-run diagnostics */}
         {runStatus === 'finished' && lastSummary ? (
           <AnalyticsReport
             summary={lastSummary}
@@ -607,7 +585,7 @@ export function App() {
             onRestart={() => resetTest()}
           />
         ) : (
-          <div className="space-y-4 my-auto">
+          <div className="flex flex-col gap-6">
             <TypingArena
               mode={mode}
               promptText={promptText}
@@ -623,7 +601,7 @@ export function App() {
             />
 
             <div
-              className={`transition-opacity duration-300 ${
+              className={`transition-opacity duration-200 ${
                 isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
               }`}
             >
@@ -632,7 +610,6 @@ export function App() {
                 nextKey={nextTargetKey}
                 lastFlash={lastFlash}
                 isVisionActive={trackerStatus === 'active'}
-                isDemoMode={isDemoMode}
                 homography={homography}
                 fineTune={activeUser.fineTune}
                 latestFrameRef={latestFrameRef}
@@ -640,29 +617,30 @@ export function App() {
                 onToggleTrails={() => setShowTrails((v) => !v)}
               />
             </div>
+
+            <WebcamPip
+              trackerStatus={trackerStatus}
+              fps={fps}
+              delegate={delegate}
+              isDemoMode={isDemoMode}
+              isZenActive={isZenActive}
+              showPip={showPip}
+              onTogglePip={() => setShowPip((v) => !v)}
+              onOpenCalibration={() => setShowCalibModal(true)}
+              onStopTracker={isDemoMode ? stopDemoMode : stopCamera}
+              videoRef={videoRef}
+              latestFrameRef={latestFrameRef}
+              orientation={activeUser.cameraOrientation}
+              quad={activeUser.calibration}
+            />
           </div>
         )}
       </main>
 
-      {/* Hidden Raw Video + Picture-in-Picture Live Skeleton Feed */}
+      {/* Hidden raw video element */}
       <video ref={videoRef} playsInline muted className="hidden" />
-      <WebcamPip
-        trackerStatus={trackerStatus}
-        fps={fps}
-        delegate={delegate}
-        isDemoMode={isDemoMode}
-        isZenActive={isZenActive}
-        showPip={showPip}
-        onTogglePip={() => setShowPip((v) => !v)}
-        onOpenCalibration={() => setShowCalibModal(true)}
-        onStopTracker={isDemoMode ? stopDemoMode : stopCamera}
-        videoRef={videoRef}
-        latestFrameRef={latestFrameRef}
-        orientation={activeUser.cameraOrientation}
-        quad={activeUser.calibration}
-      />
 
-      {/* Modals & Notifications */}
+      {/* Dialogs & Toast */}
       <CalibrationModal
         isOpen={showCalibModal}
         onClose={() => setShowCalibModal(false)}
@@ -697,7 +675,7 @@ export function App() {
         }
         onResetWeaknesses={() => {
           setPersisted((prev) => resetProfileWeaknesses(prev, activeUser.id));
-          showToast('success', 'Reset adaptive weakness history for active profile.');
+          showToast('success', 'Reset adaptive weakness history');
         }}
       />
 
@@ -719,15 +697,15 @@ export function App() {
             activeUserId: created.id,
             users: [...prev.users, created],
           }));
-          showToast('success', `Created profile "${created.name}".`);
+          showToast('success', `Created profile "${created.name}"`);
         }}
         onRenameProfile={(name) => {
           setPersisted((prev) => renameProfile(prev, activeUser.id, name));
-          showToast('success', `Renamed profile to "${name}".`);
+          showToast('success', `Renamed profile to "${name}"`);
         }}
         onDeleteProfile={() => {
           setPersisted((prev) => deleteProfile(prev, activeUser.id));
-          showToast('success', `Deleted profile "${activeUser.name}".`);
+          showToast('success', `Deleted profile "${activeUser.name}"`);
         }}
       />
 

@@ -25,18 +25,18 @@ export const CustomTextModal: React.FC<CustomTextModalProps> = ({
       aria-labelledby="custom-modal-title"
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h3 id="custom-modal-title" className="text-base font-bold text-white">
-            Custom Text / Code Drill
+      <div className="bg-[#14171c] border border-[#3a4350] rounded-xl max-w-xl w-full p-6 space-y-4 shadow-2xl">
+        <div className="flex items-center justify-between gap-4">
+          <h3 id="custom-modal-title" className="text-base font-semibold text-[#eef1f5]">
+            Custom text drill
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close custom text modal"
-            className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+            className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] flex items-center justify-center"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
         <textarea
@@ -44,23 +44,23 @@ export const CustomTextModal: React.FC<CustomTextModalProps> = ({
           autoFocus
           value={customText}
           onChange={(e) => onChangeCustomText(e.target.value)}
-          placeholder="Paste any code snippet, shell command sequence, or prose..."
-          className="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-700 font-mono text-xs text-zinc-100 focus:outline-none focus:border-cyan-400"
+          placeholder="Paste code, shell commands, or prose to practice..."
+          className="w-full p-3 rounded-lg bg-[#1c2026] border border-[#3a4350] font-mono text-sm text-[#eef1f5] placeholder:text-[#7f8a99]"
         />
-        <div className="flex justify-end gap-2 text-xs">
+        <div className="flex justify-end gap-2 text-sm">
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+            className="h-10 px-4 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] font-medium"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onLoadIntoArena}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+            className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] font-medium"
           >
-            Load Into Arena
+            Load text
           </button>
         </div>
       </div>

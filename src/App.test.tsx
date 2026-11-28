@@ -49,7 +49,7 @@ describe('KineticType CV App integration', () => {
     expect(pkg.dependencies['@mediapipe/tasks-vision']).toBe(MEDIAPIPE_WASM_VERSION);
   });
 
-  it('shows N/A for Form Score in Keystroke-Only mode and tracks typing + Ctrl+Backspace + AltGr', async () => {
+  it('shows N/A for Finger form in keyboard-only mode and tracks typing + Ctrl+Backspace + AltGr', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -57,14 +57,14 @@ describe('KineticType CV App integration', () => {
     expect(screen.getByText('N/A')).toBeInTheDocument();
 
     // Load a custom snippet containing AltGr character '{'
-    await user.click(screen.getByRole('button', { name: /Custom Text/i }));
+    await user.click(screen.getByRole('button', { name: /Custom text/i }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
 
-    const textarea = screen.getByPlaceholderText(/Paste any code snippet/i);
+    const textarea = screen.getByPlaceholderText(/Paste code, shell commands, or prose/i);
     await user.clear(textarea);
     fireEvent.change(textarea, { target: { value: 'let { a }' } });
-    await user.click(screen.getByRole('button', { name: /Load Into Arena/i }));
+    await user.click(screen.getByRole('button', { name: /Load text/i }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('0/9')).toBeInTheDocument();
@@ -91,20 +91,19 @@ describe('KineticType CV App integration', () => {
     expect(screen.getByText('5/9')).toBeInTheDocument();
   });
 
-  it('supports Demo CV Mode end-to-end from live Form Score to Post-Run Analytics Report', async () => {
+  it('supports simulated hand tracking end-to-end from live Finger form to Post-Run Summary', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Custom Text/i }));
-    const textarea = screen.getByPlaceholderText(/Paste any code snippet/i);
+    await user.click(screen.getByRole('button', { name: /Custom text/i }));
+    const textarea = screen.getByPlaceholderText(/Paste code, shell commands, or prose/i);
     fireEvent.change(textarea, { target: { value: 'hello world' } });
-    await user.click(screen.getByRole('button', { name: /Load Into Arena/i }));
+    await user.click(screen.getByRole('button', { name: /Load text/i }));
 
-    await user.click(screen.getByRole('button', { name: /Try CV Demo Mode/i }));
-    expect(screen.getByText(/DEMO CV/i)).toBeInTheDocument();
-    expect(screen.getByText(/CV DEMO/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Simulate hands/i }));
+    expect(screen.getByText(/Simulated hands/i)).toBeInTheDocument();
 
-    // Type 10 chars (before completing the 11-char prompt) to inspect live Form Score
+    // Type 10 chars (before completing the 11-char prompt) to inspect live Finger form
     const text = 'hello world';
     for (let i = 0; i < text.length - 1; i++) {
       fireEvent.keyDown(window, { key: text[i] });
@@ -113,20 +112,20 @@ describe('KineticType CV App integration', () => {
 
     // Complete final char -> transitions to AnalyticsReport
     fireEvent.keyDown(window, { key: text[text.length - 1] });
-    expect(screen.getByText(/Demo CV Mode Diagnostics/i)).toBeInTheDocument();
-    expect(screen.getByText(/Slow-Motion Mistake Skeleton Replay/i)).toBeInTheDocument();
+    expect(screen.getByText(/Run summary/i)).toBeInTheDocument();
+    expect(screen.getByText(/Wrong-finger trajectory replay/i)).toBeInTheDocument();
   });
 
-  it('opens accessible Calibration, Progress, and Profile modals and closes on Escape', async () => {
+  it('opens accessible Calibration, History, and Profile modals and closes on Escape', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /^Calibrate$/i }));
+    await user.click(screen.getAllByRole('button', { name: /^Calibrate$/i })[0]);
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Progress/i }));
+    await user.click(screen.getByRole('button', { name: /History/i }));
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

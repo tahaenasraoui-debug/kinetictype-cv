@@ -1,15 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Camera,
-  Check,
-  Crosshair,
-  FlipHorizontal2,
-  Hand,
-  RotateCw,
-  Sparkles,
-  Target,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import type {
   CalibrationFineTune,
   CalibrationQuad,
@@ -134,7 +124,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
             ctx.drawImage(video, 0, 0, w, h);
             ctx.restore();
           } else {
-            ctx.fillStyle = '#09090b';
+            ctx.fillStyle = '#0d0f12';
             ctx.fillRect(0, 0, w, h);
           }
 
@@ -184,16 +174,16 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               ctx.strokeStyle = isGuidedActive
                 ? '#10b981'
                 : isHoming
-                  ? '#22d3ee'
-                  : 'rgba(161, 161, 170, 0.42)';
-              ctx.lineWidth = isGuidedActive ? 2.8 : isHoming ? 2 : 1;
+                  ? '#34d399'
+                  : 'rgba(154, 164, 178, 0.35)';
+              ctx.lineWidth = isGuidedActive ? 2.5 : isHoming ? 1.8 : 1;
               ctx.stroke();
 
               if (isGuidedActive) {
-                ctx.fillStyle = 'rgba(16, 185, 129, 0.32)';
+                ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
                 ctx.fill();
               } else if (isHoming) {
-                ctx.fillStyle = 'rgba(34, 211, 238, 0.22)';
+                ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
                 ctx.fill();
               }
             }
@@ -215,7 +205,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
           if (frame) {
             [frame.leftLandmarks, frame.rightLandmarks].forEach((hand, hIdx) => {
               if (!hand) return;
-              ctx.strokeStyle = hIdx === 0 ? '#38bdf8' : '#a78bfa';
+              ctx.strokeStyle = hIdx === 0 ? '#cbd5e1' : '#64748b';
               ctx.lineWidth = 2;
               for (const [a, b] of HAND_CONNECTIONS) {
                 ctx.beginPath();
@@ -226,8 +216,8 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               hand.forEach((pt, idx) => {
                 const isTip = [4, 8, 12, 16, 20].includes(idx);
                 ctx.beginPath();
-                ctx.arc(pt.x * w, pt.y * h, isTip ? 5 : 2.5, 0, Math.PI * 2);
-                ctx.fillStyle = isTip ? '#f43f5e' : '#ffffff';
+                ctx.arc(pt.x * w, pt.y * h, isTip ? 4.5 : 2.2, 0, Math.PI * 2);
+                ctx.fillStyle = isTip ? '#10b981' : '#e2e8f0';
                 ctx.fill();
               });
             });
@@ -264,7 +254,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
       if (!expectedKey) return;
 
       if (e.code !== expectedKey.code) {
-        setStatusMsg(`Expected [${expectedKey.label}] (${expectedKey.code}), pressed ${e.code}.`);
+        setStatusMsg(`Expected [${expectedKey.label}] (${expectedKey.code}), pressed ${e.code}`);
         return;
       }
 
@@ -275,7 +265,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
 
       const frame = latestFrameRef.current;
       if (!frame) {
-        setStatusMsg('No hand skeleton visible. Enable Webcam or CV Demo Mode first.');
+        setStatusMsg('No hand skeleton visible. Enable your camera or simulate hands first.');
         return;
       }
 
@@ -284,7 +274,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
       const tip = hand?.[tipMeta.index];
       if (!tip) {
         setStatusMsg(
-          `Could not see your ${tipMeta.side} hand for [${expectedKey.label}]. Keep hands in frame.`
+          `Could not see your ${tipMeta.side} hand for [${expectedKey.label}]. Keep both hands in frame.`
         );
         return;
       }
@@ -304,16 +294,12 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
         if (solvedQuad) {
           onChangeQuad(solvedQuad);
           onChangeFineTune({ ...fineTune, offsetX: 0, offsetY: 0 });
-          setStatusMsg(
-            'Calibrated 6-point homography from physical keystrokes! Verify F & J alignment.'
-          );
+          setStatusMsg('Calibrated 6-point homography. Verify F and J alignment below.');
           setGuidedPairs([]);
           setGuidedStep(0);
           setCalibTab('corners');
         } else {
-          setStatusMsg(
-            'Solved homography was degenerate — please retry pressing the 6 spread keys.'
-          );
+          setStatusMsg('Solved homography was degenerate. Retry pressing all 6 keys.');
           setGuidedPairs([]);
           setGuidedStep(0);
         }
@@ -358,19 +344,19 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
     const detected = autoDetectKeyboardQuad(videoRef.current, orientation);
     if (detected) {
       onChangeQuad(detected);
-      setStatusMsg('Snapped to outer keyboard bezel edges. Fine-tune pins if needed.');
+      setStatusMsg('Snapped to outer keyboard edges. Fine-tune pins if needed.');
     } else {
-      setStatusMsg('Could not detect clear bezel contrast — drag pins manually.');
+      setStatusMsg('Could not detect clear bezel contrast. Drag corner pins manually.');
     }
   };
 
   if (!isOpen) return null;
 
   const cornersMeta: { key: keyof CalibrationQuad; label: string }[] = [
-    { key: 'topLeft', label: 'TL Outer [~/Esc]' },
-    { key: 'topRight', label: 'TR Outer [Bksp]' },
-    { key: 'bottomLeft', label: 'BL Outer [L-Ctrl]' },
-    { key: 'bottomRight', label: 'BR Outer [R-Ctrl]' },
+    { key: 'topLeft', label: 'Top-left' },
+    { key: 'topRight', label: 'Top-right' },
+    { key: 'bottomLeft', label: 'Bottom-left' },
+    { key: 'bottomRight', label: 'Bottom-right' },
   ];
 
   const topWidth = Math.hypot(quad.topRight.x - quad.topLeft.x, quad.topRight.y - quad.topLeft.y);
@@ -386,53 +372,43 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="calib-modal-title"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-3 max-h-[94vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2
-              id="calib-modal-title"
-              className="text-lg font-bold text-white flex items-center gap-2"
-            >
-              <Crosshair className="w-5 h-5 text-emerald-400" />
-              Projective Keyboard Calibration Studio
+      <div className="bg-[#14171c] border border-[#3a4350] rounded-xl max-w-4xl w-full p-5 shadow-2xl space-y-3 max-h-[94vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 id="calib-modal-title" className="text-lg font-semibold text-[#eef1f5]">
+              Calibrate keyboard alignment
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Align the 4 corner handles to the{' '}
-              <strong className="text-zinc-200">outer edges</strong> of your 5-row typing block (
-              <code className="text-zinc-200">~</code> top-left,{' '}
-              <code className="text-zinc-200">Bksp</code> top-right,{' '}
-              <code className="text-zinc-200">L-Ctrl</code> bottom-left,{' '}
-              <code className="text-zinc-200">R-Ctrl</code> bottom-right). Verify cyan{' '}
-              <strong className="text-cyan-300">F</strong> &{' '}
-              <strong className="text-cyan-300">J</strong> boxes align with your physical homing
-              keys.
+            <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+              Drag the 4 handles to the outer corners of your 5-row keyboard block, then verify the
+              highlighted <code className="font-mono text-[#eef1f5]">F</code> and{' '}
+              <code className="font-mono text-[#eef1f5]">J</code> homing keys match.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close calibration modal"
-            className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+            className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] flex items-center justify-center shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Mode Switch & Camera Controls Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 p-1 rounded-xl">
+        {/* Tabs & Camera Orientation Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setCalibTab('corners')}
-              className={`px-3 py-1 rounded-lg font-medium transition ${
+              className={`h-10 px-3 rounded-lg font-medium ${
                 calibTab === 'corners'
-                  ? 'bg-zinc-800 text-emerald-400'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#0f2922] text-[#86efac]'
+                  : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              4-Corner Drag
+              Corner handles
             </button>
             <button
               type="button"
@@ -442,18 +418,17 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                 setGuidedPairs([]);
                 setStatusMsg(null);
               }}
-              className={`px-3 py-1 rounded-lg font-medium flex items-center gap-1.5 transition ${
+              className={`h-10 px-3 rounded-lg font-medium ${
                 calibTab === 'guided'
-                  ? 'bg-zinc-800 text-cyan-400'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#0f2922] text-[#86efac]'
+                  : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              <Target className="w-3.5 h-3.5" />
-              Guided 6-Key Calibrate
+              Guided 6-key setup
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Camera Device"
               value={orientation.deviceId ?? ''}
@@ -464,9 +439,9 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                   onStartCamera(nextId);
                 }
               }}
-              className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-xs max-w-[170px]"
+              className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5] max-w-[170px]"
             >
-              <option value="">Default Camera</option>
+              <option value="">Default camera</option>
               {devices.map((d, idx) => (
                 <option key={d.deviceId || idx} value={d.deviceId}>
                   {d.label || `Camera ${idx + 1}`}
@@ -478,128 +453,124 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               aria-label="Keyboard Physical Geometry Preset"
               value={geometryPreset}
               onChange={(e) => onChangeGeometryPreset(e.target.value as KeyboardGeometryPreset)}
-              className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-xs"
+              className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5]"
             >
               <option value="STANDARD_ANSI">Full / TKL</option>
               <option value="COMPACT_65">60% / 65%</option>
-              <option value="MAC_LAPTOP">Mac Laptop</option>
+              <option value="MAC_LAPTOP">Mac laptop</option>
             </select>
 
             <button
               type="button"
               onClick={() => onChangeOrientation({ ...orientation, mirrorX: !orientation.mirrorX })}
-              className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
+              className={`h-10 px-3 rounded-lg border font-medium ${
                 orientation.mirrorX
-                  ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300'
-                  : 'bg-zinc-800 border-zinc-700 text-zinc-400'
+                  ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                  : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
               Mirror
             </button>
             <button
               type="button"
               onClick={() => onChangeOrientation({ ...orientation, flip180: !orientation.flip180 })}
-              className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
+              className={`h-10 px-3 rounded-lg border font-medium ${
                 orientation.flip180
-                  ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300'
-                  : 'bg-zinc-800 border-zinc-700 text-zinc-400'
+                  ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                  : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              <RotateCw className="w-3.5 h-3.5" />
-              180°
+              Rotate 180°
             </button>
             <button
               type="button"
               onClick={() =>
                 onChangeOrientation({ ...orientation, swapHands: !orientation.swapHands })
               }
-              className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
+              className={`h-10 px-3 rounded-lg border font-medium ${
                 orientation.swapHands
-                  ? 'bg-purple-500/20 border-purple-500/40 text-purple-300'
-                  : 'bg-zinc-800 border-zinc-700 text-zinc-400'
+                  ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                  : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
               }`}
             >
-              <Hand className="w-3.5 h-3.5" />
-              Swap L/R
+              Swap hands
             </button>
           </div>
         </div>
 
         {/* Sub-Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             {(trackerStatus !== 'active' || isDemoMode) && (
               <button
                 type="button"
                 onClick={() => onStartCamera(orientation.deviceId)}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium flex items-center gap-1.5"
+                className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium"
               >
-                <Camera className="w-3.5 h-3.5" />
-                Enable Webcam Feed
+                Enable camera
               </button>
             )}
             {trackerStatus !== 'active' && (
               <button
                 type="button"
                 onClick={onStartDemoMode}
-                className="px-3 py-1.5 rounded-lg bg-purple-500/15 border border-purple-500/40 text-purple-300 hover:bg-purple-500/25 font-medium"
+                className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium"
               >
-                Try Demo CV Hands
+                Simulate hands
               </button>
             )}
             {calibTab === 'corners' && (
               <button
                 type="button"
                 onClick={handleAutoSnap}
-                className="px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25 font-medium flex items-center gap-1.5"
+                className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                Auto-Detect Corners
+                Auto-detect corners
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowWireframe((v) => !v)}
-              className="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white"
+              className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] font-medium"
             >
-              {showWireframe ? 'Hide H⁻¹ Wireframe' : 'Show H⁻¹ Wireframe'}
+              {showWireframe ? 'Hide grid' : 'Show grid'}
             </button>
           </div>
 
           <span
-            className={`px-2.5 py-1 rounded-md border font-medium ${
-              perspectiveRatio > 0.72
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+            className={`inline-flex items-center gap-1.5 text-sm ${
+              perspectiveRatio > 0.72 ? 'text-[#86efac]' : 'text-[#fca5a5]'
             }`}
           >
-            {perspectiveRatio > 0.72 ? 'Optimal Overhead Angle' : 'Steep Angle — Parallax Active'}
+            {perspectiveRatio > 0.72 ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+            )}
+            <span>{perspectiveRatio > 0.72 ? 'Overhead angle' : 'Steep angle'}</span>
           </span>
         </div>
 
-        {/* Guided Press-to-Calibrate Prompt Banner */}
+        {/* Guided 6-key prompt */}
         {calibTab === 'guided' && currentGuidedKey && (
-          <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div>
-              <span className="text-cyan-300 font-semibold">
-                Step {guidedStep + 1} / {guidedSequence.length}:
-              </span>{' '}
-              <span className="text-zinc-200">
-                Press <strong className="font-mono text-white">[{currentGuidedKey.label}]</strong>{' '}
-                with your <strong className="text-emerald-300">{currentGuidedKey.finger}</strong>
-              </span>
+          <div className="p-3 rounded-lg bg-[#0f2922] border border-[#14532d] flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div className="text-[#86efac] tabular-nums">
+              Step {guidedStep + 1} of {guidedSequence.length}: Press{' '}
+              <code className="font-mono font-semibold text-[#eef1f5]">
+                [{currentGuidedKey.label}]
+              </code>{' '}
+              with {currentGuidedKey.finger}
             </div>
             <div className="flex items-center gap-1.5">
               {guidedSequence.map((gk, idx) => (
                 <span
                   key={gk.code}
-                  className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
+                  className={`px-2 py-1 rounded-md font-mono text-xs border ${
                     idx < guidedStep
-                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
                       : idx === guidedStep
-                        ? 'bg-cyan-500/25 border-cyan-400 text-white font-bold'
-                        : 'bg-zinc-900 border-zinc-700 text-zinc-500'
+                        ? 'bg-[#10b981] border-[#10b981] text-[#041f15] font-semibold'
+                        : 'bg-[#14171c] border-[#252b34] text-[#7f8a99]'
                   }`}
                 >
                   {gk.label}
@@ -610,18 +581,18 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
         )}
 
         {statusMsg && (
-          <div className="text-xs px-3 py-1.5 rounded-lg bg-zinc-800/90 border border-zinc-700 text-cyan-300">
+          <div className="text-sm px-3 py-2 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]">
             {statusMsg}
           </div>
         )}
 
-        {/* Interactive Video + Draggable Pins */}
+        {/* Interactive canvas + corner handles */}
         <div
           ref={containerRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDraggingCorner(null)}
           onPointerLeave={() => setDraggingCorner(null)}
-          className="relative w-full max-w-[660px] mx-auto aspect-video bg-zinc-950 rounded-xl overflow-hidden border border-zinc-800 select-none touch-none"
+          className="relative w-full max-w-[560px] mx-auto aspect-video bg-[#0d0f12] rounded-lg overflow-hidden border border-[#252b34] select-none touch-none"
         >
           <canvas ref={canvasRef} width={960} height={540} className="w-full h-full object-fill" />
 
@@ -636,12 +607,12 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                     setDraggingCorner(key);
                   }}
                   style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing group"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing"
                 >
-                  <div className="w-6 h-6 rounded-full bg-emerald-500/30 border-2 border-emerald-400 flex items-center justify-center shadow-lg group-hover:scale-110 transition">
-                    <div className="w-2 h-2 rounded-full bg-white" />
+                  <div className="w-6 h-6 rounded-full bg-[#0f2922] border-2 border-[#10b981] flex items-center justify-center">
+                    <div className="w-2 h-2 rounded-full bg-[#eef1f5]" />
                   </div>
-                  <span className="mt-1 block px-1.5 py-0.5 rounded bg-zinc-950/90 border border-zinc-700 text-[10px] font-mono text-emerald-300 whitespace-nowrap">
+                  <span className="mt-1 block px-1.5 py-0.5 rounded-md bg-[#14171c] border border-[#3a4350] text-[11px] text-[#eef1f5] whitespace-nowrap">
                     {label}
                   </span>
                 </div>
@@ -649,12 +620,12 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
             })}
         </div>
 
-        {/* Fine-Tuning, Signed Parallax & Latency Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-zinc-950/70 border border-zinc-800 rounded-xl p-3 text-xs">
-          <label className="block">
-            <div className="flex justify-between text-zinc-400 mb-1">
-              <span>F/J Horizontal Nudge</span>
-              <span className="font-mono text-zinc-200">
+        {/* Flat 4-column sliders separated by hairline */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-t border-[#252b34] pt-4 text-sm">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[#9aa4b2]">
+              <span>Horizontal offset</span>
+              <span className="tabular-nums text-[#eef1f5]">
                 {(fineTune.offsetX * 100).toFixed(1)}%
               </span>
             </div>
@@ -667,13 +638,13 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               onChange={(e) =>
                 onChangeFineTune({ ...fineTune, offsetX: parseFloat(e.target.value) })
               }
-              className="w-full accent-cyan-400"
+              className="w-full accent-emerald-500"
             />
           </label>
-          <label className="block">
-            <div className="flex justify-between text-zinc-400 mb-1">
-              <span>F/J Vertical Nudge</span>
-              <span className="font-mono text-zinc-200">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[#9aa4b2]">
+              <span>Vertical offset</span>
+              <span className="tabular-nums text-[#eef1f5]">
                 {(fineTune.offsetY * 100).toFixed(1)}%
               </span>
             </div>
@@ -686,13 +657,13 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               onChange={(e) =>
                 onChangeFineTune({ ...fineTune, offsetY: parseFloat(e.target.value) })
               }
-              className="w-full accent-cyan-400"
+              className="w-full accent-emerald-500"
             />
           </label>
-          <label className="block">
-            <div className="flex justify-between text-zinc-400 mb-1">
-              <span>Hover Parallax (Signed)</span>
-              <span className="font-mono text-zinc-200">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[#9aa4b2]">
+              <span>Hover parallax</span>
+              <span className="tabular-nums text-[#eef1f5]">
                 {(fineTune.parallaxFactor * 100).toFixed(0)}%
               </span>
             </div>
@@ -705,13 +676,13 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               onChange={(e) =>
                 onChangeFineTune({ ...fineTune, parallaxFactor: parseFloat(e.target.value) })
               }
-              className="w-full accent-emerald-400"
+              className="w-full accent-emerald-500"
             />
           </label>
-          <label className="block">
-            <div className="flex justify-between text-zinc-400 mb-1">
-              <span>Camera Latency Offset</span>
-              <span className="font-mono text-zinc-200">{orientation.latencyOffsetMs} ms</span>
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[#9aa4b2]">
+              <span>Camera latency</span>
+              <span className="tabular-nums text-[#eef1f5]">{orientation.latencyOffsetMs} ms</span>
             </div>
             <input
               type="range"
@@ -725,12 +696,12 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                   latencyOffsetMs: parseInt(e.target.value, 10),
                 })
               }
-              className="w-full accent-purple-400"
+              className="w-full accent-emerald-500"
             />
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           <button
             type="button"
             onClick={() => {
@@ -741,19 +712,18 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                 bottomRight: { ...DEFAULT_QUAD.bottomRight },
               });
               onChangeFineTune({ ...DEFAULT_FINE_TUNE });
-              setStatusMsg('Reset quad and fine-tuning sliders to default.');
+              setStatusMsg('Reset corner handles and sliders to default values.');
             }}
-            className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium"
+            className="h-10 px-4 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] text-sm font-medium"
           >
-            Reset Defaults
+            Reset defaults
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-2"
+            className="h-10 px-5 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] text-sm font-medium"
           >
-            <Check className="w-4 h-4" />
-            Save Calibration & Resume
+            Save calibration
           </button>
         </div>
       </div>

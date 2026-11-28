@@ -19,7 +19,7 @@ KineticType CV fuses 60 FPS MediaPipe hand-landmark tracking (`@mediapipe/tasks-
 - **60 FPS MediaPipe Hand Tracking + CPU Fallback:** Tracks all 21 landmarks across both hands (`numHands: 2`) with automatic GPU → CPU delegate fallback, `requestVideoFrameCallback` sync, camera device selector, Mirror / 180° Flip / Swap L-R orientation controls, spatial duplicate-hand disambiguation, and deferred frame-bracketed ring-buffer interpolation.
 - **Pure-TypeScript Projective Calibration Studio:**
   - Uses Direct Linear Transformation (DLT) solved via Gaussian elimination with partial pivoting (plus 6-point least-squares normal equations) to map webcam coordinates onto normalized 2D keyboard space $[0, 1] \times [0, 1]$ with zero OpenCV WASM bloat.
-  - **4-Corner Drag & Auto-Detect:** One-click Sobel edge-gradient corner detection, draggable outer-corner pins, live $H^{-1}$ wireframe with cyan `F`/`J` homing boxes, signed hover parallax compensation, and camera latency offset tuning.
+  - **4-Corner Drag & Auto-Detect:** One-click Sobel edge-gradient corner detection, draggable outer-corner pins, live $H^{-1}$ wireframe with highlighted `F`/`J` homing boxes, signed hover parallax compensation, and camera latency offset tuning.
   - **Guided 6-Key Press-to-Calibrate:** Press 6 physical keys (`1`, `=`, `Z`, `/`, `F`, `J` in your active layout) to solve an overdetermined homography straight from actual fingertip contact coordinates.
 - **6 Keyboard Layouts & 3 Physical Geometry Presets:**
   - Switch per-profile between **QWERTY (ANSI)**, **QWERTY (ISO)**, **AZERTY (FR/MA)**, **QWERTZ (DE)**, **Colemak**, and **Dvorak** (with full L-shaped ISO Enter geometry, `Backquote` support, and `AltGr` character handling).
@@ -32,7 +32,7 @@ KineticType CV fuses 60 FPS MediaPipe hand-landmark tracking (`@mediapipe/tasks-
   - Tracks honest Backspace-proof accuracy, opposite-hand Shift compliance, actual Left vs. Right hand load, 10-finger performance & Same-Finger Bigram (SFB) matrix, keyboard-plane ulnar wrist alignment, and late-run fatigue spikes.
   - **Slow-Motion Mistake Skeleton Replay:** Projects your 21-landmark hand trajectories directly onto the 3:1 keyboard grid with `0.25×`/`0.5×`/`1×` playback controls, target key highlighting, and frame scrubber.
 - **Adaptive Drills, Multi-Profile Persistence & Offline PWA:**
-  - Exponential weakness decay on mastered characters/bigrams so **AI Weakness Drills** adapt over time.
+  - Exponential weakness decay on mastered characters/bigrams so **Weakness drills** adapt over time.
   - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import, and offline Service Worker caching.
 
 ---
@@ -87,7 +87,7 @@ kinetictype-cv/
     │   ├── ToastBanner.tsx        # Backup & storage status notifications
     │   ├── TypingArena.tsx        # 3-line auto-scrolling prompt & live HUD
     │   ├── VirtualKeyboard.tsx    # Memoized SVG keys + 60 FPS canvas trail overlay
-    │   └── WebcamPip.tsx          # Minimizable PiP feed with skeleton overlay
+    │   └── WebcamPip.tsx          # In-flow hand tracking preview with skeleton overlay
     ├── hooks/
     │   ├── useHandTracker.ts      # MediaPipe HandLandmarker, device picker & Demo CV
     │   └── useTypingSession.ts    # Keystroke capture, Shift/AltGr & deferred CV fusion
@@ -110,7 +110,7 @@ kinetictype-cv/
 ### Prerequisites
 
 - Node.js 22+
-- A webcam positioned above/angled toward your physical keyboard *(optional—you can run **Try CV Demo Mode** with zero camera hardware or fall back to Keystroke-Only Mode)*
+- A webcam positioned above/angled toward your physical keyboard *(optional—you can run **Simulate hands** with zero camera hardware or fall back to Keystroke-Only Mode)*
 
 ### Installation
 
@@ -132,10 +132,10 @@ npm run build
 
 ### Calibration Guide
 
-1. Click **Enable Webcam CV** (or **Try CV Demo Mode** to explore without hardware).
+1. Click **Enable camera** (or **Simulate hands** to explore without hardware).
 2. Open **Calibrate** (`Ctrl/Cmd + Shift + C`) and select your camera device, physical geometry preset, and Mirror / 180° / Swap L-R orientation if needed.
-3. Either drag the 4 corner pins onto the outer edges of your 5-row typing block (or click **Auto-Detect Corners**), **or** switch to **Guided 6-Key Calibrate** and press the 6 highlighted keys directly.
-4. Confirm the cyan **F** and **J** wireframe boxes align with your physical homing keys, then click **Save Calibration & Resume**.
+3. Either drag the 4 corner pins onto the outer edges of your 5-row typing block (or click **Auto-detect corners**), **or** switch to **Guided 6-key setup** and press the 6 highlighted keys directly.
+4. Confirm the highlighted **F** and **J** wireframe boxes align with your physical homing keys, then click **Save calibration**.
 
 ---
 

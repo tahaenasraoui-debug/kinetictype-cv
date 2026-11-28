@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Keyboard } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import type { CalibrationFineTune, FingerId, HandLandmarkFrame, KeyDef, Point2D } from '../types';
 import type { Matrix3x3 } from '../utils/homography';
 import { ALL_FINGERS, FINGER_COLORS } from '../utils/qwertyLayout';
@@ -36,20 +36,18 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
         const fingerColor = FINGER_COLORS[key.finger].hex;
         const isHoming = key.code === 'KeyF' || key.code === 'KeyJ';
 
-        let fill = '#18181b';
-        let stroke = '#27272a';
+        let fill = '#1c2026';
+        let stroke = '#313944';
         let strokeWidth = 1.2;
 
         if (isFlashed) {
-          fill = lastFlash!.isFingerCorrect
-            ? 'rgba(16, 185, 129, 0.35)'
-            : 'rgba(244, 63, 94, 0.40)';
-          stroke = lastFlash!.isFingerCorrect ? '#10b981' : '#f43f5e';
-          strokeWidth = 2.2;
+          fill = lastFlash!.isFingerCorrect ? '#0f2922' : '#2b1518';
+          stroke = lastFlash!.isFingerCorrect ? '#10b981' : '#ef4444';
+          strokeWidth = 2;
         } else if (isTarget) {
-          fill = `${fingerColor}33`;
-          stroke = fingerColor;
-          strokeWidth = 2.4;
+          fill = '#0f2922';
+          stroke = '#10b981';
+          strokeWidth = 2.2;
         }
 
         if (key.isIsoEnter && key.isoLowerX !== undefined && key.isoLowerW !== undefined) {
@@ -92,15 +90,15 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
                 height={2}
                 rx={1}
                 fill={fingerColor}
-                opacity={isTarget ? 0.95 : 0.45}
+                opacity={isTarget ? 0.95 : 0.55}
               />
               <text
                 x={(ux1 + ux2) / 2 + 4}
                 y={uy1 + (midY - uy1) / 2 + 4}
                 textAnchor="middle"
-                fill={isTarget ? '#ffffff' : '#d4d4d8'}
+                fill={isTarget ? '#eef1f5' : '#cbd5e1'}
                 fontSize="11"
-                fontWeight={isTarget ? '700' : '500'}
+                fontWeight={isTarget ? '600' : '500'}
                 fontFamily="JetBrains Mono, monospace"
               >
                 {key.label}
@@ -128,13 +126,13 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
               height={2}
               rx={1}
               fill={fingerColor}
-              opacity={isTarget ? 0.95 : 0.45}
+              opacity={isTarget ? 0.95 : 0.55}
             />
             {key.shiftLabel && (
               <text
                 x={x + 7}
                 y={y + 15}
-                fill="#71717a"
+                fill="#7f8a99"
                 fontSize="10"
                 fontFamily="JetBrains Mono, monospace"
               >
@@ -145,9 +143,9 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
               x={x + w / 2}
               y={y + h / 2 + 4}
               textAnchor="middle"
-              fill={isTarget ? '#ffffff' : '#d4d4d8'}
+              fill={isTarget ? '#eef1f5' : '#cbd5e1'}
               fontSize={key.label.length > 2 ? '11' : '13'}
-              fontWeight={isTarget ? '700' : '500'}
+              fontWeight={isTarget ? '600' : '500'}
               fontFamily="JetBrains Mono, monospace"
             >
               {key.label}
@@ -158,8 +156,8 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
                 y1={y + h - 9}
                 x2={x + w / 2 + 7}
                 y2={y + h - 9}
-                stroke="#a1a1aa"
-                strokeWidth={1.8}
+                stroke="#9aa4b2"
+                strokeWidth={1.6}
                 strokeLinecap="round"
               />
             )}
@@ -181,7 +179,6 @@ export interface VirtualKeyboardProps {
     message: string | null;
   } | null;
   isVisionActive: boolean;
-  isDemoMode: boolean;
   homography: Matrix3x3 | null;
   fineTune: CalibrationFineTune;
   latestFrameRef: React.RefObject<HandLandmarkFrame | null>;
@@ -194,7 +191,6 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   nextKey,
   lastFlash,
   isVisionActive,
-  isDemoMode,
   homography,
   fineTune,
   latestFrameRef,
@@ -217,7 +213,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     }
 
     let rafId: number;
-    const dpr = 2; // crisp 1800x600 internal canvas
+    const dpr = 2;
 
     const drawOverlay = () => {
       ctx.clearRect(0, 0, SVG_W * dpr, SVG_H * dpr);
@@ -243,7 +239,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
               const alpha = (i / pts.length) * 0.65;
               ctx.strokeStyle = hex;
               ctx.globalAlpha = alpha;
-              ctx.lineWidth = (1.5 + (i / pts.length) * 1.6) * dpr;
+              ctx.lineWidth = (1.5 + (i / pts.length) * 1.4) * dpr;
               ctx.beginPath();
               ctx.moveTo(pts[i - 1].x * SVG_W * dpr, pts[i - 1].y * SVG_H * dpr);
               ctx.lineTo(pts[i].x * SVG_W * dpr, pts[i].y * SVG_H * dpr);
@@ -262,19 +258,24 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
           ctx.save();
           ctx.beginPath();
-          ctx.arc(cx, cy, 7 * dpr, 0, Math.PI * 2);
+          ctx.arc(cx, cy, 5.5 * dpr, 0, Math.PI * 2);
           ctx.fillStyle = color;
-          ctx.globalAlpha = 0.88;
+          ctx.globalAlpha = 0.92;
           ctx.fill();
-          ctx.lineWidth = 2 * dpr;
-          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 1.8 * dpr;
+          ctx.strokeStyle = '#0d0f12';
           ctx.globalAlpha = 1;
           ctx.stroke();
 
-          ctx.font = `700 ${9 * dpr}px "JetBrains Mono", monospace`;
+          const label = p.finger.replace('-', '');
+          ctx.font = `600 ${8.5 * dpr}px "JetBrains Mono", monospace`;
           ctx.textAlign = 'center';
-          ctx.fillStyle = color;
-          ctx.fillText(p.finger.replace('-', ''), cx, cy - 10 * dpr);
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 3 * dpr;
+          ctx.strokeStyle = '#14171c';
+          ctx.strokeText(label, cx, cy - 8.5 * dpr);
+          ctx.fillStyle = '#eef1f5';
+          ctx.fillText(label, cx, cy - 8.5 * dpr);
           ctx.restore();
         }
       }
@@ -287,29 +288,28 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   }, [isVisionActive, homography, fineTune, showTrails, latestFrameRef]);
 
   return (
-    <div className="w-full max-w-3xl mx-auto bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 shadow-xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
-        <div className="flex items-center gap-3">
-          <span className="font-semibold text-zinc-300 flex items-center gap-1.5">
-            <Keyboard className="w-3.5 h-3.5 text-cyan-400" />
-            Live Biomechanical Keymap
-            {isVisionActive && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
-                {isDemoMode ? 'DEMO CV' : '60 FPS CANVAS'}
-              </span>
-            )}
-          </span>
-          {nextKey && (
-            <span className="px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono">
-              Target: <strong className="text-white">{nextKey.label}</strong> ({nextKey.finger})
+    <section
+      aria-label="Virtual keyboard"
+      className="w-full bg-[#14171c] border border-[#252b34] rounded-xl p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div className="text-sm text-[#9aa4b2]">
+          {nextKey ? (
+            <span>
+              Next key:{' '}
+              <code className="font-mono font-medium text-[#eef1f5]">{nextKey.label}</code> ·{' '}
+              {nextKey.finger}
             </span>
+          ) : (
+            <span>Keymap</span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {lastFlash?.message && (
-            <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 font-medium animate-pulse">
-              {lastFlash.message}
+            <span className="px-3 py-1.5 rounded-lg bg-[#2b1518] border border-[#7f1d1d] text-[#fca5a5] text-sm flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              <span>{lastFlash.message}</span>
             </span>
           )}
           <button
@@ -318,13 +318,13 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
               e.currentTarget.blur();
               onToggleTrails();
             }}
-            className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
+            className={`h-10 px-3 rounded-lg border text-sm font-medium ${
               showTrails
-                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
+                : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
             }`}
           >
-            {showTrails ? 'Trails: ON' : 'Trails: OFF'}
+            {showTrails ? 'Motion trails: on' : 'Motion trails: off'}
           </button>
         </div>
       </div>
@@ -339,17 +339,17 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         />
       </div>
 
-      <div className="mt-2.5 pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-zinc-400">
+      <div className="mt-3 pt-3 border-t border-[#252b34] flex flex-wrap items-center justify-start gap-x-4 gap-y-2 text-xs text-[#9aa4b2]">
         {ALL_FINGERS.filter((f) => f !== 'L-Thumb').map((f) => (
-          <span key={f} className="flex items-center gap-1">
+          <span key={f} className="flex items-center gap-1.5">
             <span
-              className="w-2 h-2 rounded-full inline-block"
+              className="w-2.5 h-1.5 rounded-xs inline-block"
               style={{ backgroundColor: FINGER_COLORS[f].hex }}
             />
             {f === 'R-Thumb' ? 'Thumbs (Space)' : f}
           </span>
         ))}
       </div>
-    </div>
+    </section>
   );
 };

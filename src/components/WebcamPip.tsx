@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Eye, Minimize2, X } from 'lucide-react';
+import { Minimize2, X } from 'lucide-react';
 import type { CalibrationQuad, CameraOrientation, HandLandmarkFrame } from '../types';
 import { HAND_CONNECTIONS } from '../utils/constants';
 
@@ -63,7 +63,7 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
             ctx.drawImage(video, 0, 0, w, h);
             ctx.restore();
           } else {
-            ctx.fillStyle = '#09090b';
+            ctx.fillStyle = '#0d0f12';
             ctx.fillRect(0, 0, w, h);
             ctx.beginPath();
             ctx.moveTo(quad.topLeft.x * w, quad.topLeft.y * h);
@@ -80,7 +80,7 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
           if (frame) {
             [frame.leftLandmarks, frame.rightLandmarks].forEach((hand, hIdx) => {
               if (!hand) return;
-              ctx.strokeStyle = hIdx === 0 ? '#38bdf8' : '#a78bfa';
+              ctx.strokeStyle = hIdx === 0 ? '#cbd5e1' : '#64748b';
               ctx.lineWidth = 1.6;
               for (const [a, b] of HAND_CONNECTIONS) {
                 ctx.beginPath();
@@ -90,8 +90,8 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
               }
               [4, 8, 12, 16, 20].forEach((tipIdx) => {
                 ctx.beginPath();
-                ctx.arc(hand[tipIdx].x * w, hand[tipIdx].y * h, 2.8, 0, Math.PI * 2);
-                ctx.fillStyle = '#f43f5e';
+                ctx.arc(hand[tipIdx].x * w, hand[tipIdx].y * h, 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#10b981';
                 ctx.fill();
               });
             });
@@ -119,39 +119,25 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
 
   if (!showPip) {
     return (
-      <button
-        type="button"
-        onClick={(e) => {
-          e.currentTarget.blur();
-          onTogglePip();
-        }}
-        className="fixed bottom-4 right-4 z-40 px-3 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 hover:border-emerald-500/50 text-xs font-mono text-emerald-400 shadow-xl flex items-center gap-2"
+      <aside
+        aria-label="Hand tracking preview"
+        className="w-full bg-[#14171c] border border-[#252b34] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
       >
-        <Eye className="w-3.5 h-3.5" />
-        Show {isDemoMode ? 'Demo CV' : 'Cam'} ({fps} FPS)
-      </button>
-    );
-  }
-
-  return (
-    <div className="fixed bottom-3 right-3 z-40 w-52 bg-zinc-900/95 border border-zinc-700 rounded-2xl overflow-hidden shadow-2xl">
-      <div className="px-2.5 py-1 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between text-[10px]">
-        <span className="flex items-center gap-1.5 text-emerald-400 font-mono font-semibold">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+        <span className="text-sm text-[#9aa4b2] tabular-nums">
           {isDemoMode
-            ? `CV DEMO • ${fps} FPS`
-            : `CV LIVE • ${fps} FPS${delegate ? ` (${delegate})` : ''}`}
+            ? `Simulated hands · ${fps} fps`
+            : `Camera · ${fps} fps${delegate ? ` (${delegate})` : ''}`}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
               onOpenCalibration();
             }}
-            className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 hover:text-white"
+            className="h-10 px-3.5 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
           >
-            Calib
+            Calibrate
           </button>
           <button
             type="button"
@@ -159,11 +145,9 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
               e.currentTarget.blur();
               onTogglePip();
             }}
-            title="Minimize PiP preview (keeps tracking active)"
-            aria-label="Minimize PiP preview"
-            className="p-0.5 text-zinc-400 hover:text-cyan-300"
+            className="h-10 px-3.5 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
           >
-            <Minimize2 className="w-3.5 h-3.5" />
+            Show preview
           </button>
           <button
             type="button"
@@ -171,15 +155,74 @@ export const WebcamPip: React.FC<WebcamPipProps> = ({
               e.currentTarget.blur();
               onStopTracker();
             }}
-            title={isDemoMode ? 'Stop CV Demo' : 'Stop Camera'}
-            aria-label={isDemoMode ? 'Stop CV Demo' : 'Stop Camera'}
-            className="p-0.5 text-zinc-400 hover:text-rose-400"
+            title={isDemoMode ? 'Stop simulated hands' : 'Stop camera'}
+            aria-label={isDemoMode ? 'Stop simulated hands' : 'Stop camera'}
+            className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#2b1518] hover:text-[#fca5a5] text-sm font-medium flex items-center gap-1.5"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            Stop
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Hand tracking preview"
+      className="w-full bg-[#14171c] border border-[#252b34] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
+      <div className="flex flex-col gap-3 min-w-0">
+        <div className="text-sm text-[#eef1f5] tabular-nums">
+          {isDemoMode
+            ? `Simulated hands · ${fps} fps`
+            : `Camera · ${fps} fps${delegate ? ` (${delegate})` : ''}`}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenCalibration();
+            }}
+            className="h-10 px-3.5 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
+          >
+            Calibrate
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onTogglePip();
+            }}
+            title="Minimize preview"
+            aria-label="Minimize PiP preview"
+            className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] text-sm font-medium flex items-center gap-1.5"
+          >
+            <Minimize2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+            Hide preview
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStopTracker();
+            }}
+            title={isDemoMode ? 'Stop simulated hands' : 'Stop camera'}
+            aria-label={isDemoMode ? 'Stop simulated hands' : 'Stop camera'}
+            className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#2b1518] hover:text-[#fca5a5] text-sm font-medium flex items-center gap-1.5"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            Stop
           </button>
         </div>
       </div>
-      <canvas ref={canvasRef} width={320} height={180} className="w-full h-28 object-cover" />
-    </div>
+      <canvas
+        ref={canvasRef}
+        width={320}
+        height={180}
+        className="w-full sm:w-56 h-32 rounded-lg border border-[#252b34] bg-[#0d0f12] object-cover block shrink-0"
+      />
+    </aside>
   );
 };

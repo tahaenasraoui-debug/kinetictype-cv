@@ -1,79 +1,16 @@
 import type { FingerId, KeyDef, KeyboardGeometryPreset, KeyboardLayoutId } from '../types';
 
-export const FINGER_COLORS: Record<
-  FingerId,
-  { hex: string; badge: string; text: string; border: string; bg: string }
-> = {
-  'L-Pinky': {
-    hex: '#f43f5e',
-    badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-    text: 'text-rose-400',
-    border: 'border-rose-500',
-    bg: 'bg-rose-500',
-  },
-  'L-Ring': {
-    hex: '#f59e0b',
-    badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-    text: 'text-amber-400',
-    border: 'border-amber-500',
-    bg: 'bg-amber-500',
-  },
-  'L-Middle': {
-    hex: '#10b981',
-    badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-    text: 'text-emerald-400',
-    border: 'border-emerald-500',
-    bg: 'bg-emerald-500',
-  },
-  'L-Index': {
-    hex: '#06b6d4',
-    badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
-    text: 'text-cyan-400',
-    border: 'border-cyan-500',
-    bg: 'bg-cyan-500',
-  },
-  'L-Thumb': {
-    hex: '#a855f7',
-    badge: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
-    text: 'text-purple-400',
-    border: 'border-purple-500',
-    bg: 'bg-purple-500',
-  },
-  'R-Thumb': {
-    hex: '#a855f7',
-    badge: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
-    text: 'text-purple-400',
-    border: 'border-purple-500',
-    bg: 'bg-purple-500',
-  },
-  'R-Index': {
-    hex: '#3b82f6',
-    badge: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
-    text: 'text-blue-400',
-    border: 'border-blue-500',
-    bg: 'bg-blue-500',
-  },
-  'R-Middle': {
-    hex: '#14b8a6',
-    badge: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
-    text: 'text-teal-400',
-    border: 'border-teal-500',
-    bg: 'bg-teal-500',
-  },
-  'R-Ring': {
-    hex: '#eab308',
-    badge: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40',
-    text: 'text-yellow-400',
-    border: 'border-yellow-500',
-    bg: 'bg-yellow-500',
-  },
-  'R-Pinky': {
-    hex: '#ec4899',
-    badge: 'bg-pink-500/20 text-pink-300 border-pink-500/40',
-    text: 'text-pink-400',
-    border: 'border-pink-500',
-    bg: 'bg-pink-500',
-  },
+export const FINGER_COLORS: Record<FingerId, { hex: string }> = {
+  'L-Pinky': { hex: '#d96b78' },
+  'L-Ring': { hex: '#d49b4b' },
+  'L-Middle': { hex: '#34b885' },
+  'L-Index': { hex: '#4aa3b5' },
+  'L-Thumb': { hex: '#7c8b9e' },
+  'R-Thumb': { hex: '#7c8b9e' },
+  'R-Index': { hex: '#5c8ec9' },
+  'R-Middle': { hex: '#3caea3' },
+  'R-Ring': { hex: '#c9a949' },
+  'R-Pinky': { hex: '#c96b98' },
 };
 
 export const ALL_FINGERS: FingerId[] = [

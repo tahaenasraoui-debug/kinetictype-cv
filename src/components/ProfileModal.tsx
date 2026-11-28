@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { UserProfile } from '../types';
 
 export interface ProfileModalProps {
@@ -30,22 +30,22 @@ const ProfileModalBody: React.FC<Omit<ProfileModalProps, 'isOpen'>> = ({
       aria-labelledby="profile-modal-title"
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-5 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h3 id="profile-modal-title" className="text-base font-bold text-white">
-            Manage Typist Profiles
+      <div className="bg-[#14171c] border border-[#3a4350] rounded-xl max-w-md w-full p-6 space-y-6 shadow-2xl">
+        <div className="flex items-center justify-between gap-4">
+          <h3 id="profile-modal-title" className="text-base font-semibold text-[#eef1f5]">
+            Typist profiles
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close profile modal"
-            className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+            className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] flex items-center justify-center"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Create New Profile */}
+        {/* Create new profile */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -56,29 +56,28 @@ const ProfileModalBody: React.FC<Omit<ProfileModalProps, 'isOpen'>> = ({
           }}
           className="space-y-2"
         >
-          <label className="block text-xs font-medium text-zinc-400">
-            Create New Profile (each stores its own layout & calibration)
+          <label className="block text-sm text-[#9aa4b2]">
+            New profile (keeps its own layout and calibration)
           </label>
           <div className="flex gap-2">
             <input
               type="text"
               autoFocus
-              placeholder="e.g., Taha (Mechanical 65%)"
+              placeholder="Desk mechanical 65% — work setup"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-400"
+              className="flex-1 h-10 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5] placeholder:text-[#7f8a99]"
             />
             <button
               type="submit"
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1"
+              className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] text-sm font-medium shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Create
+              Create profile
             </button>
           </div>
         </form>
 
-        {/* Rename Active Profile */}
+        {/* Rename active profile */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -86,34 +85,33 @@ const ProfileModalBody: React.FC<Omit<ProfileModalProps, 'isOpen'>> = ({
             onRenameProfile(renameVal.trim());
             onClose();
           }}
-          className="space-y-2 pt-3 border-t border-zinc-800"
+          className="space-y-2 pt-4 border-t border-[#252b34]"
         >
-          <label className="block text-xs font-medium text-zinc-400">
-            Rename Active Profile ({activeUser.layout})
+          <label className="block text-sm text-[#9aa4b2]">
+            Rename active profile ({activeUser.layout})
           </label>
           <div className="flex gap-2">
             <input
               type="text"
               value={renameVal}
               onChange={(e) => setRenameVal(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-cyan-400"
+              className="flex-1 h-10 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5]"
             />
             <button
               type="submit"
-              className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1"
+              className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] text-sm font-medium shrink-0"
             >
-              <Pencil className="w-3.5 h-3.5" />
               Rename
             </button>
           </div>
         </form>
 
-        {/* Delete Active Profile */}
-        <div className="pt-3 border-t border-zinc-800 flex items-center justify-between text-xs">
-          <span className="text-zinc-500">
+        {/* Delete active profile */}
+        <div className="pt-4 border-t border-[#252b34] flex items-center justify-between gap-4 text-sm">
+          <span className="text-[#7f8a99]">
             {usersCount <= 1
-              ? 'At least one profile is required.'
-              : 'Deleting removes local history for this profile.'}
+              ? 'At least 1 profile must remain.'
+              : 'Deletes local history for this profile.'}
           </span>
           <button
             type="button"
@@ -122,10 +120,9 @@ const ProfileModalBody: React.FC<Omit<ProfileModalProps, 'isOpen'>> = ({
               onDeleteProfile();
               onClose();
             }}
-            className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 border border-rose-500/30 text-rose-300 font-medium flex items-center gap-1"
+            className="h-10 px-4 rounded-lg bg-[#2b1518] hover:bg-[#3f1d22] disabled:opacity-40 border border-[#7f1d1d] text-[#fca5a5] font-medium shrink-0"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete Profile
+            Delete profile
           </button>
         </div>
       </div>
