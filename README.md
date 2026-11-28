@@ -150,6 +150,27 @@ npm run build
 
 ---
 
+## Contributing
+
+Contributions, bug reports, and feature suggestions are welcome. For larger changes or new features, please open an issue first to discuss the approach before writing code.
+
+1. Fork the repository and create a branch from `main` (e.g., `git checkout -b fix/short-description` or `feat/short-description`).
+2. Keep pull requests focused on a single change and follow the existing code style.
+3. Run the local checks before opening a PR:
+
+   ```bash
+   npm run format:check
+   npm run lint
+   npm test
+   npm run build
+   ```
+
+4. Open a Pull Request describing what changed and why (include a screenshot or GIF for UI changes, and link any related issue).
+
+When reporting bugs, please include steps to reproduce, expected vs. actual behavior, and your environment details (OS and browser version).
+
+---
+
 ## License
 
 [MIT](LICENSE) — Copyright (c) 2026 Mohamed Taha Enasraoui
