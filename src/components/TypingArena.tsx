@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { DrillMode } from '../types';
+import type { DrillMode, LanguageCode } from '../types';
+import { getLanguageDefinition } from '../utils/languageWords';
 
 export interface TypingArenaProps {
   mode: DrillMode;
+  language?: LanguageCode;
   promptText: string;
   typedText: string;
   elapsedSec: number;
@@ -13,11 +15,13 @@ export interface TypingArenaProps {
   liveShiftScore: number | null;
   pacerCharIndex: number;
   autoIndentCode: boolean;
+  onComposedInput?: (text: string) => void;
   onRestart: () => void;
 }
 
 export const TypingArena: React.FC<TypingArenaProps> = ({
   mode,
+  language = 'en',
   promptText,
   typedText,
   elapsedSec,
@@ -27,13 +31,18 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
   liveShiftScore,
   pacerCharIndex,
   autoIndentCode,
+  onComposedInput,
   onRestart,
 }) => {
   const promptChars = useMemo(() => promptText.split(''), [promptText]);
   const activeCharRef = useRef<HTMLSpanElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const imeInputRef = useRef<HTMLInputElement | null>(null);
 
   const isCodeOrCustom = mode === 'code_ts' || mode === 'code_py' || mode === 'custom';
+  const langDef = useMemo(() => getLanguageDefinition(language), [language]);
+  const isNonLatin = !isCodeOrCustom && langDef.script !== 'latin';
+  const promptDir = isCodeOrCustom ? 'ltr' : langDef.dir;
 
   useEffect(() => {
     const track = trackRef.current;
@@ -44,10 +53,10 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
     }
     const el = activeCharRef.current;
     if (!el) return;
-    const lineHeightPx = isCodeOrCustom ? 29 : 46;
+    const lineHeightPx = isCodeOrCustom ? 29 : isNonLatin ? 49 : 46;
     const targetTop = Math.max(0, el.offsetTop - lineHeightPx);
     track.style.transform = `translateY(-${targetTop}px)`;
-  }, [typedText.length, promptText, isCodeOrCustom]);
+  }, [typedText.length, promptText, isCodeOrCustom, isNonLatin]);
 
   return (
     <section aria-label="Typing arena" className="flex flex-col gap-4">
@@ -117,16 +126,42 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
       </div>
 
       {/* Box-free typing prompt directly on canvas */}
-      <div className="border-y border-[#252b34] py-6">
+      <div
+        className="border-y border-[#252b34] py-6 cursor-text"
+        onClick={() => imeInputRef.current?.focus()}
+      >
+        <input
+          ref={imeInputRef}
+          type="text"
+          data-typing-sink="true"
+          aria-label="Typing input for IME and dead keys"
+          onCompositionEnd={(e) => {
+            const committed = e.data;
+            if (committed) onComposedInput?.(committed);
+            e.currentTarget.value = '';
+          }}
+          onInput={(e) => {
+            const nativeEvt = e.nativeEvent as InputEvent | undefined;
+            if (!nativeEvt?.isComposing) {
+              e.currentTarget.value = '';
+            }
+          }}
+          className="sr-only"
+        />
         <div
-          className={`overflow-hidden ${isCodeOrCustom ? 'h-[9rem]' : 'h-[8.7rem]'} relative max-w-[68ch]`}
+          dir={promptDir}
+          className={`overflow-hidden ${isCodeOrCustom ? 'h-[9rem]' : 'h-[8.7rem]'} relative w-full max-w-[68ch] ${
+            promptDir === 'rtl' ? 'ml-auto' : ''
+          }`}
         >
           <div
             ref={trackRef}
-            className={`font-mono select-none transition-transform duration-180 ease-[cubic-bezier(0.2,0,0,1)] ${
+            className={`select-none transition-transform duration-180 ease-[cubic-bezier(0.2,0,0,1)] ${
               isCodeOrCustom
-                ? 'text-lg leading-[1.6] whitespace-pre-wrap'
-                : 'text-2xl sm:text-[28px] leading-[1.65]'
+                ? 'font-mono text-lg leading-[1.6] whitespace-pre-wrap'
+                : isNonLatin
+                  ? 'font-sans text-2xl sm:text-[28px] leading-[1.75]'
+                  : 'font-mono text-2xl sm:text-[28px] leading-[1.65]'
             }`}
           >
             {promptChars.map((char, idx) => {
@@ -146,15 +181,15 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
                 <span
                   key={idx}
                   ref={isCurrent ? activeCharRef : undefined}
-                  className={`relative ${cls}`}
+                  className={`${isCurrent || isPacer ? 'relative ' : ''}${cls}`}
                 >
                   {isCurrent && (
-                    <span className="absolute -left-[1px] top-1 bottom-1 w-[2px] bg-[#10b981]" />
+                    <span className="absolute -start-[1px] top-1 bottom-1 w-[2px] bg-[#10b981]" />
                   )}
                   {isPacer && (
                     <span
                       title="Shadow pacemaker"
-                      className="absolute -left-[1px] top-1 bottom-1 w-[2px] bg-[#9aa4b2]"
+                      className="absolute -start-[1px] top-1 bottom-1 w-[2px] bg-[#9aa4b2]"
                     />
                   )}
                   {displayChar}
@@ -167,6 +202,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
 
       <p className="text-sm text-[#7f8a99]">
         {typedText.length === 0 ? 'Start typing to begin · ' : ''}
+        {langDef.usesIme && !isCodeOrCustom ? 'Click prompt to use OS IME · ' : ''}
         Press <code className="font-mono text-[#9aa4b2]">Esc</code> to restart ·{' '}
         <code className="font-mono text-[#9aa4b2]">Ctrl+Backspace</code> deletes a word
         {isCodeOrCustom && autoIndentCode ? ' · Auto-indent on' : ''}

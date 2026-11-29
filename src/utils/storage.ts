@@ -1,7 +1,9 @@
 import type {
+  BuiltInKeyboardLayoutId,
   CalibrationFineTune,
   CalibrationQuad,
   CameraOrientation,
+  CustomKeyboardLayout,
   DrillOptions,
   KeyboardGeometryPreset,
   KeyboardLayoutId,
@@ -9,6 +11,8 @@ import type {
   UserProfile,
 } from '../types';
 import { MAX_SESSIONS_PER_USER } from './constants';
+import { validateCustomLayout } from './customLayouts';
+import { isValidLanguageCode } from './languageWords';
 
 const STORAGE_KEY = 'kinetictype_cv_state_v2';
 
@@ -17,6 +21,7 @@ export interface PersistedAppState {
   users: UserProfile[];
   customText: string;
   drillOptions: DrillOptions;
+  customLayouts?: CustomKeyboardLayout[];
 }
 
 export const DEFAULT_QUAD: CalibrationQuad = {
@@ -44,16 +49,21 @@ export const DEFAULT_DRILL_OPTIONS: DrillOptions = {
   includePunctuation: false,
   includeNumbers: false,
   autoIndentCode: true,
+  language: 'en',
 };
 
-const VALID_LAYOUTS = new Set<KeyboardLayoutId>([
+const VALID_LAYOUTS = new Set<string>([
   'QWERTY_ANSI',
   'QWERTY_ISO',
   'AZERTY_FR',
   'QWERTZ_DE',
   'COLEMAK',
   'DVORAK',
-]);
+  'SPLIT_CORNE_42',
+  'SPLIT_SOFLE_58',
+  'SPLIT_ERGODOX_76',
+  'ORTHO_PLANCK_48',
+] satisfies BuiltInKeyboardLayoutId[]);
 
 const VALID_GEOMETRIES = new Set<KeyboardGeometryPreset>([
   'STANDARD_ANSI',
@@ -102,18 +112,23 @@ function normalizeSession(raw: unknown): SessionSummary | null {
   };
 }
 
+function isKnownLayout(layout: unknown, customLayoutIds: Set<string>): layout is KeyboardLayoutId {
+  return typeof layout === 'string' && (VALID_LAYOUTS.has(layout) || customLayoutIds.has(layout));
+}
+
 function normalizeProfile(
   raw: unknown,
   fallbackLayout: KeyboardLayoutId,
   fallbackQuad: CalibrationQuad,
-  fallbackFineTune: CalibrationFineTune
+  fallbackFineTune: CalibrationFineTune,
+  customLayoutIds: Set<string>
 ): UserProfile | null {
   if (!raw || typeof raw !== 'object') return null;
   const u = raw as Partial<UserProfile>;
   if (typeof u.id !== 'string' || !u.id.trim() || typeof u.name !== 'string' || !u.name.trim()) {
     return null;
   }
-  const layout = u.layout && VALID_LAYOUTS.has(u.layout) ? u.layout : fallbackLayout;
+  const layout = isKnownLayout(u.layout, customLayoutIds) ? u.layout : fallbackLayout;
   const geometryPreset =
     u.geometryPreset && VALID_GEOMETRIES.has(u.geometryPreset) ? u.geometryPreset : 'STANDARD_ANSI';
   const calibration = isValidQuad(u.calibration)
@@ -214,10 +229,16 @@ export function validateImportedState(
     return { ok: false, error: 'Backup contains no valid typist profiles.' };
   }
 
-  const legacyLayout =
-    typeof parsed.layout === 'string' && VALID_LAYOUTS.has(parsed.layout as KeyboardLayoutId)
-      ? (parsed.layout as KeyboardLayoutId)
-      : 'QWERTY_ANSI';
+  const customLayouts: CustomKeyboardLayout[] = Array.isArray(parsed.customLayouts)
+    ? parsed.customLayouts
+        .map(validateCustomLayout)
+        .filter((l): l is CustomKeyboardLayout => l !== null)
+    : [];
+  const customLayoutIds = new Set(customLayouts.map((l) => l.id));
+
+  const legacyLayout = isKnownLayout(parsed.layout, customLayoutIds)
+    ? parsed.layout
+    : 'QWERTY_ANSI';
   const legacyQuad = isValidQuad(parsed.calibration) ? parsed.calibration : DEFAULT_QUAD;
   const legacyFineTune =
     parsed.fineTune && typeof parsed.fineTune === 'object'
@@ -225,7 +246,7 @@ export function validateImportedState(
       : DEFAULT_FINE_TUNE;
 
   const users = parsed.users
-    .map((u) => normalizeProfile(u, legacyLayout, legacyQuad, legacyFineTune))
+    .map((u) => normalizeProfile(u, legacyLayout, legacyQuad, legacyFineTune, customLayoutIds))
     .filter((u): u is UserProfile => u !== null);
 
   if (users.length === 0) {
@@ -254,7 +275,11 @@ export function validateImportedState(
           rawOpts.autoIndentCode !== undefined
             ? Boolean(rawOpts.autoIndentCode)
             : DEFAULT_DRILL_OPTIONS.autoIndentCode,
+        language: isValidLanguageCode(rawOpts.language)
+          ? rawOpts.language
+          : DEFAULT_DRILL_OPTIONS.language,
       },
+      customLayouts,
     },
   };
 }
@@ -277,6 +302,7 @@ export function loadPersistedState(): PersistedAppState {
     users: [starter],
     customText: '',
     drillOptions: { ...DEFAULT_DRILL_OPTIONS },
+    customLayouts: [],
   };
 }
 
@@ -284,6 +310,7 @@ export function savePersistedState(state: PersistedAppState): { ok: boolean; err
   try {
     const bounded: PersistedAppState = {
       ...state,
+      customLayouts: state.customLayouts ?? [],
       users: state.users.map((u) => ({
         ...u,
         sessions:
@@ -349,5 +376,29 @@ export function deleteProfileSession(
       const bestWpm = sessions.reduce((best, s) => Math.max(best, s.netWpm), 0);
       return { ...u, sessions, bestWpm };
     }),
+  };
+}
+
+export function upsertCustomLayout(
+  state: PersistedAppState,
+  layout: CustomKeyboardLayout
+): PersistedAppState {
+  const current = state.customLayouts ?? [];
+  const exists = current.some((l) => l.id === layout.id);
+  const nextLayouts = exists
+    ? current.map((l) => (l.id === layout.id ? layout : l))
+    : [...current, layout];
+  return {
+    ...state,
+    customLayouts: nextLayouts,
+  };
+}
+
+export function deleteCustomLayout(state: PersistedAppState, layoutId: string): PersistedAppState {
+  const nextLayouts = (state.customLayouts ?? []).filter((l) => l.id !== layoutId);
+  return {
+    ...state,
+    customLayouts: nextLayouts,
+    users: state.users.map((u) => (u.layout === layoutId ? { ...u, layout: 'QWERTY_ANSI' } : u)),
   };
 }

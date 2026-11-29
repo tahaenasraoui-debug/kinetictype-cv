@@ -1,4 +1,33 @@
-import type { FingerId, KeyDef, KeyboardGeometryPreset, KeyboardLayoutId } from '../types';
+import type {
+  CustomKeyboardLayout,
+  FingerId,
+  KeyDef,
+  KeyboardGeometryPreset,
+  KeyboardLayoutId,
+  LayoutScale,
+} from '../types';
+import { SPLIT_PRESET_LAYOUTS, type SplitPresetId, normalizeCustomKeys } from './customLayouts';
+
+export interface LayoutMeta {
+  id: KeyboardLayoutId;
+  label: string;
+}
+
+export const BUILT_IN_STANDARD_LAYOUTS: readonly LayoutMeta[] = [
+  { id: 'QWERTY_ANSI', label: 'QWERTY (ANSI)' },
+  { id: 'QWERTY_ISO', label: 'QWERTY (ISO)' },
+  { id: 'AZERTY_FR', label: 'AZERTY (FR/MA)' },
+  { id: 'QWERTZ_DE', label: 'QWERTZ (DE)' },
+  { id: 'COLEMAK', label: 'Colemak' },
+  { id: 'DVORAK', label: 'Dvorak' },
+];
+
+export const BUILT_IN_SPLIT_LAYOUTS: readonly LayoutMeta[] = [
+  { id: 'SPLIT_CORNE_42', label: 'Corne 42 (split)' },
+  { id: 'SPLIT_SOFLE_58', label: 'Sofle 58 (split)' },
+  { id: 'SPLIT_ERGODOX_76', label: 'ErgoDox 76 (split)' },
+  { id: 'ORTHO_PLANCK_48', label: 'Planck 48 (ortho)' },
+];
 
 export const FINGER_COLORS: Record<FingerId, { hex: string }> = {
   'L-Pinky': { hex: '#d96b78' },
@@ -165,14 +194,60 @@ function buildDvorakKeys(geometry: KeyboardGeometryPreset): KeyDef[] {
   return [...row0, ...row1, ...row2, ...row3, ...buildRow4(geometry)];
 }
 
-export function buildKeyboardKeys(
+export function getKeyboardLayoutData(
   layout: KeyboardLayoutId,
-  geometry: KeyboardGeometryPreset = 'STANDARD_ANSI'
-): KeyDef[] {
-  if (layout === 'DVORAK') {
-    return buildDvorakKeys(geometry);
+  geometry: KeyboardGeometryPreset = 'STANDARD_ANSI',
+  customLayouts: readonly CustomKeyboardLayout[] = []
+): { keys: KeyDef[]; scale: LayoutScale; isSplit: boolean; name: string } {
+  if (layout in SPLIT_PRESET_LAYOUTS) {
+    const preset = SPLIT_PRESET_LAYOUTS[layout as SplitPresetId];
+    const normalized = normalizeCustomKeys(preset.keys);
+    return {
+      keys: normalized.keys,
+      scale: normalized.scale,
+      isSplit: preset.isSplit,
+      name: preset.name,
+    };
   }
 
+  const custom = customLayouts.find((c) => c.id === layout);
+  if (custom) {
+    const normalized = normalizeCustomKeys(custom.keys);
+    return {
+      keys: normalized.keys,
+      scale: normalized.scale,
+      isSplit: custom.isSplit,
+      name: custom.name,
+    };
+  }
+
+  const stdMeta = BUILT_IN_STANDARD_LAYOUTS.find((l) => l.id === layout);
+  const resolvedLayout = stdMeta ? layout : 'QWERTY_ANSI';
+  const keys =
+    resolvedLayout === 'DVORAK'
+      ? buildDvorakKeys(geometry)
+      : buildStandardNonDvorakKeys(resolvedLayout, geometry);
+
+  return {
+    keys,
+    scale: { cols: 15, rows: 5 },
+    isSplit: false,
+    name: stdMeta?.label ?? 'QWERTY (ANSI)',
+  };
+}
+
+export function buildKeyboardKeys(
+  layout: KeyboardLayoutId,
+  geometry: KeyboardGeometryPreset = 'STANDARD_ANSI',
+  customLayouts: readonly CustomKeyboardLayout[] = []
+): KeyDef[] {
+  return getKeyboardLayoutData(layout, geometry, customLayouts).keys;
+}
+
+function buildStandardNonDvorakKeys(
+  layout: KeyboardLayoutId,
+  geometry: KeyboardGeometryPreset
+): KeyDef[] {
   const isAzerty = layout === 'AZERTY_FR';
   const isQwertz = layout === 'QWERTZ_DE';
   const isColemak = layout === 'COLEMAK';
@@ -523,7 +598,7 @@ export function findKeyForChar(keys: KeyDef[], char: string): KeyDef {
   if (direct) return direct;
   const lower = char.toLowerCase();
   const fallback = keys.find((item) => item.chars.includes(lower));
-  return fallback ?? keys.find((item) => item.code === 'Space')!;
+  return fallback ?? keys.find((item) => item.code === 'Space') ?? keys[0];
 }
 
 export function findKeyByCode(keys: KeyDef[], code: string): KeyDef | undefined {
@@ -548,25 +623,70 @@ export function getExpectedShiftHand(
   return null;
 }
 
-export function getHomeRowCenters(keys: KeyDef[]): Record<FingerId, { x: number; y: number }> {
-  const byCode = (code: string) => {
-    const key = keys.find((item) => item.code === code) ?? keys[0];
-    return { x: key.x + key.w / 2, y: key.y + key.h / 2 };
-  };
+const CANONICAL_HOME_CODE: Partial<Record<FingerId, string>> = {
+  'L-Pinky': 'KeyA',
+  'L-Ring': 'KeyS',
+  'L-Middle': 'KeyD',
+  'L-Index': 'KeyF',
+  'R-Index': 'KeyJ',
+  'R-Middle': 'KeyK',
+  'R-Ring': 'KeyL',
+  'R-Pinky': 'Semicolon',
+};
 
+function getCenterForFinger(keys: KeyDef[], finger: FingerId): { x: number; y: number } {
+  const homing = keys.find((item) => item.isHoming && item.finger === finger);
+  if (homing) return { x: homing.x + homing.w / 2, y: homing.y + homing.h / 2 };
+
+  const canonicalCode = CANONICAL_HOME_CODE[finger];
+  if (canonicalCode) {
+    const canonical = keys.find((item) => item.code === canonicalCode);
+    if (canonical) return { x: canonical.x + canonical.w / 2, y: canonical.y + canonical.h / 2 };
+  }
+
+  const assigned = keys.filter((item) => item.finger === finger);
+  if (assigned.length > 0) {
+    // Prefer middle/home-row alpha keys if available
+    const sortedByRow = [...assigned].sort((a, b) => a.row - b.row);
+    const pick = sortedByRow[Math.floor(sortedByRow.length / 2)];
+    return { x: pick.x + pick.w / 2, y: pick.y + pick.h / 2 };
+  }
+
+  const first = keys[0];
+  return first ? { x: first.x + first.w / 2, y: first.y + first.h / 2 } : { x: 0.5, y: 0.5 };
+}
+
+export function getHomeRowCenters(keys: KeyDef[]): Record<FingerId, { x: number; y: number }> {
   const spaceKey = keys.find((item) => item.code === 'Space');
   const spaceY = spaceKey ? spaceKey.y + spaceKey.h / 2 : 4.5 * H;
+  const hasWideSingleSpace = Boolean(spaceKey && spaceKey.w > 0.25);
+
+  const lThumbKeys = keys.filter((k) => k.finger === 'L-Thumb');
+  const rThumbKeys = keys.filter((k) => k.finger === 'R-Thumb');
+
+  const avgCenter = (arr: KeyDef[], fallback: { x: number; y: number }) => {
+    if (arr.length === 0) return fallback;
+    const sum = arr.reduce((acc, k) => ({ x: acc.x + k.x + k.w / 2, y: acc.y + k.y + k.h / 2 }), {
+      x: 0,
+      y: 0,
+    });
+    return { x: sum.x / arr.length, y: sum.y / arr.length };
+  };
 
   return {
-    'L-Pinky': byCode('KeyA'),
-    'L-Ring': byCode('KeyS'),
-    'L-Middle': byCode('KeyD'),
-    'L-Index': byCode('KeyF'),
-    'L-Thumb': { x: 5.5 * U, y: spaceY },
-    'R-Thumb': { x: 8.5 * U, y: spaceY },
-    'R-Index': byCode('KeyJ'),
-    'R-Middle': byCode('KeyK'),
-    'R-Ring': byCode('KeyL'),
-    'R-Pinky': byCode('Semicolon'),
+    'L-Pinky': getCenterForFinger(keys, 'L-Pinky'),
+    'L-Ring': getCenterForFinger(keys, 'L-Ring'),
+    'L-Middle': getCenterForFinger(keys, 'L-Middle'),
+    'L-Index': getCenterForFinger(keys, 'L-Index'),
+    'L-Thumb': hasWideSingleSpace
+      ? { x: 5.5 * U, y: spaceY }
+      : avgCenter(lThumbKeys, { x: 5.5 * U, y: spaceY }),
+    'R-Thumb': hasWideSingleSpace
+      ? { x: 8.5 * U, y: spaceY }
+      : avgCenter(rThumbKeys, { x: 8.5 * U, y: spaceY }),
+    'R-Index': getCenterForFinger(keys, 'R-Index'),
+    'R-Middle': getCenterForFinger(keys, 'R-Middle'),
+    'R-Ring': getCenterForFinger(keys, 'R-Ring'),
+    'R-Pinky': getCenterForFinger(keys, 'R-Pinky'),
   };
 }

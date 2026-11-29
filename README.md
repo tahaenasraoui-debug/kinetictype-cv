@@ -17,9 +17,12 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
   - Uses Direct Linear Transformation (DLT) solved via Gaussian elimination with partial pivoting (plus 6-point least-squares normal equations) to map webcam coordinates onto normalized 2D keyboard space $[0, 1] \times [0, 1]$ without OpenCV WASM.
   - **4-Corner Drag & Auto-Detect:** One-click Sobel edge-gradient corner detection, draggable outer-corner pins, live $H^{-1}$ wireframe with highlighted `F`/`J` homing boxes, signed hover parallax compensation, and camera latency offset tuning.
   - **Guided 6-Key Press-to-Calibrate:** Press 6 physical keys (`1`, `=`, `Z`, `/`, `F`, `J` in your active layout) to solve an overdetermined homography straight from actual fingertip contact coordinates.
-- **6 Keyboard Layouts & 3 Physical Geometry Presets:**
-  - Switch per-profile between **QWERTY (ANSI)**, **QWERTY (ISO)**, **AZERTY (FR/MA)**, **QWERTZ (DE)**, **Colemak**, and **Dvorak** (with full L-shaped ISO Enter geometry, `Backquote` support, and `AltGr` character handling).
+- **Standard, Split & Custom Keyboard Studio:**
+  - Switch per-profile between **QWERTY (ANSI)**, **QWERTY (ISO)**, **AZERTY (FR/MA)**, **QWERTZ (DE)**, **Colemak**, and **Dvorak**, plus 4 built-in ergonomic split/ortho presets (**Corne 42**, **Sofle 58**, **ErgoDox 76**, **Planck 48**).
   - Match your bottom row with **Full / TKL**, **60% / 65%**, or **Mac Laptop** geometry presets.
+  - Open **Layout studio** to drag-and-drop edit custom keymaps, import **VIA / Vial (`.vil`) / ZMK (`.keymap` + `info.json`) / KLE JSON** layouts, or scan your physical keyboard from a camera frame, uploaded photo, or live fingertip taps.
+- **60 Languages & Adaptive Word Drills:**
+  - Practice typing words across all **60 APITube News API languages** (`af`..`yi`, including RTL rendering for Arabic/Hebrew/Persian/Urdu/Yiddish and OS IME composition support for CJK and accented scripts), or switch into TypeScript/Rust, Python, and custom snippets.
 - **60 FPS Canvas Overlay & 3-Line Auto-Scroll Arena:**
   - Static memoized SVG keycaps paired with a dedicated 60 FPS `<canvas>` layer for fingertip dots and fading motion trails—eliminating per-frame React root re-renders.
   - 3-line smooth auto-scrolling prompt viewport, infinite word streaming in timed modes, optional Punctuation/Numbers modifiers, Code Auto-Indent, `Ctrl+Backspace` word deletion, Shadow Pacemaker caret, and Zen Focus Mode.
@@ -68,29 +71,34 @@ kinetictype-cv/
     ├── types/
     │   └── index.ts               # Domain types for landmarks, layouts & telemetry
     ├── components/
-    │   ├── AnalyticsReport.tsx    # Post-run diagnostics & 3:1 skeleton replay
+    │   ├── AnalyticsReport.tsx    # Post-run diagnostics & skeleton replay
     │   ├── CalibrationModal.tsx   # 4-corner drag, Guided 6-key & camera controls
     │   ├── CustomTextModal.tsx    # Custom drill text / snippet modal
     │   ├── HeaderBar.tsx          # Layout, profile, hours, audio & backup controls
+    │   ├── LayoutEditorModal.tsx  # Visual editor, VIA/Vial/ZMK importer & scanner
     │   ├── ProfileModal.tsx       # Create, rename & delete typist profiles
     │   ├── ProgressModal.tsx      # Longitudinal CV-filtered trend charts & log
     │   ├── ToastBanner.tsx        # Backup & storage status notifications
-    │   ├── TypingArena.tsx        # 3-line auto-scrolling prompt & live HUD
+    │   ├── TypingArena.tsx        # 3-line RTL/LTR prompt, IME sink & live HUD
     │   ├── VirtualKeyboard.tsx    # Memoized SVG keys + 60 FPS canvas trail overlay
     │   └── WebcamPip.tsx          # In-flow hand tracking preview with skeleton overlay
     ├── hooks/
     │   ├── useHandTracker.ts      # MediaPipe HandLandmarker, device picker & Demo CV
-    │   └── useTypingSession.ts    # Keystroke capture, Shift/AltGr & deferred CV fusion
+    │   └── useTypingSession.ts    # Keystroke capture, IME/AltGr & deferred CV fusion
     └── utils/
         ├── audioCoach.ts          # Procedural Web Audio tactile feedback synthesizer
         ├── constants.ts           # Shared MediaPipe version, skeleton edges & limits
+        ├── customLayouts.ts       # Split/ortho presets, geometry finger assignment
         ├── demoHandSimulator.ts   # Zero-hardware 21-landmark hand motion simulator
         ├── drillGenerator.ts      # Weakness-weighted word, code & streaming generator
         ├── homography.ts          # DLT 3x3 solver, least-squares, H^-1 & auto-snap
-        ├── qwertyLayout.ts        # ANSI, ISO, AZERTY, QWERTZ, Colemak & Dvorak maps
+        ├── keyboardScanner.ts     # Photo/frame perspective rectify & keycap detector
+        ├── languageWords.ts       # Offline word banks for all 60 APITube languages
+        ├── layoutImporters.ts     # VIA, Vial .vil, ZMK .keymap & KLE JSON parsers
+        ├── qwertyLayout.ts        # Standard, split & custom layout resolution
         ├── sensorFusion.ts        # Ring-buffer interpolation, z-plunge & ulnar angle
         ├── sessionAnalytics.ts    # Pure analytics engine & exponential decay
-        └── storage.ts             # Multi-profile persistence, migration & validation
+        └── storage.ts             # Multi-profile & custom layout persistence
 ```
 
 ## Getting Started

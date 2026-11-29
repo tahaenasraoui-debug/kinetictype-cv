@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
-import { Download, Settings2, Upload, Volume2, VolumeX } from 'lucide-react';
-import type { AudioMode, KeyboardLayoutId, UserProfile } from '../types';
+import { Download, Settings2, SlidersHorizontal, Upload, Volume2, VolumeX } from 'lucide-react';
+import type { AudioMode, CustomKeyboardLayout, KeyboardLayoutId, UserProfile } from '../types';
+import { BUILT_IN_SPLIT_LAYOUTS, BUILT_IN_STANDARD_LAYOUTS } from '../utils/qwertyLayout';
 
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(2)} h`;
@@ -10,9 +11,11 @@ export interface HeaderBarProps {
   isZenActive: boolean;
   users: UserProfile[];
   activeUser: UserProfile;
+  customLayouts: CustomKeyboardLayout[];
   liveRunSec: number;
   audioMode: AudioMode;
   onChangeLayout: (layout: KeyboardLayoutId) => void;
+  onOpenLayoutEditor: () => void;
   onSelectUser: (userId: string) => void;
   onOpenProfileModal: () => void;
   onOpenProgress: () => void;
@@ -25,9 +28,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isZenActive,
   users,
   activeUser,
+  customLayouts,
   liveRunSec,
   audioMode,
   onChangeLayout,
+  onOpenLayoutEditor,
   onSelectUser,
   onOpenProfileModal,
   onOpenProgress,
@@ -51,23 +56,54 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             KineticType
           </span>
 
-          <select
-            aria-label="Keyboard Layout"
-            value={activeUser.layout}
-            onChange={(e) => {
-              const nextLayout = e.target.value as KeyboardLayoutId;
-              e.currentTarget.blur();
-              onChangeLayout(nextLayout);
-            }}
-            className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5]"
-          >
-            <option value="QWERTY_ANSI">QWERTY (ANSI)</option>
-            <option value="QWERTY_ISO">QWERTY (ISO)</option>
-            <option value="AZERTY_FR">AZERTY (FR/MA)</option>
-            <option value="QWERTZ_DE">QWERTZ (DE)</option>
-            <option value="COLEMAK">Colemak</option>
-            <option value="DVORAK">Dvorak</option>
-          </select>
+          <div className="flex items-center gap-1">
+            <select
+              aria-label="Keyboard Layout"
+              value={activeUser.layout}
+              onChange={(e) => {
+                const nextLayout = e.target.value as KeyboardLayoutId;
+                e.currentTarget.blur();
+                onChangeLayout(nextLayout);
+              }}
+              className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] max-w-[175px]"
+            >
+              <optgroup label="Standard">
+                {BUILT_IN_STANDARD_LAYOUTS.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Split & ortho">
+                {BUILT_IN_SPLIT_LAYOUTS.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              {customLayouts.length > 0 && (
+                <optgroup label="Custom">
+                  {customLayouts.map((cl) => (
+                    <option key={cl.id} value={cl.id} className="bg-[#14171c]">
+                      {cl.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenLayoutEditor();
+              }}
+              title="Edit, import, or scan keyboard layouts"
+              aria-label="Edit keyboard layouts"
+              className="h-10 w-10 rounded-lg bg-transparent hover:bg-[#1c2026] text-[#9aa4b2] hover:text-[#eef1f5] flex items-center justify-center"
+            >
+              <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          </div>
 
           <div className="flex items-center gap-1">
             <select

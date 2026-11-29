@@ -8,6 +8,7 @@ import type {
   HandLandmarkFrame,
   KeyDef,
   KeystrokeEventRecord,
+  LayoutScale,
   Point2D,
   SessionSummary,
   UserProfile,
@@ -41,6 +42,7 @@ interface PendingRefinement {
 export interface UseTypingSessionOptions {
   activeUser: UserProfile;
   keys: KeyDef[];
+  layoutScale?: LayoutScale;
   homeCenters: Record<FingerId, Point2D>;
   homography: Matrix3x3 | null;
   fineTune: CalibrationFineTune;
@@ -72,6 +74,7 @@ function isTimedMode(m: DrillMode): boolean {
 export function useTypingSession({
   activeUser,
   keys,
+  layoutScale = { cols: 15, rows: 5 },
   homeCenters,
   homography,
   fineTune,
@@ -264,12 +267,13 @@ export function useTypingSession({
       if (lastKeystrokeTsRef.current && now - lastKeystrokeTsRef.current > 400) {
         const lIdx = projs.find((p) => p.finger === 'L-Index');
         const rIdx = projs.find((p) => p.finger === 'R-Index');
-        const keyUnitW = 1 / 15;
+        const keyUnitW = 1 / Math.max(1, layoutScale.cols);
+        const keyUnitH = 1 / Math.max(1, layoutScale.rows);
         if (lIdx) {
           homeDriftSamplesRef.current.push(
             Math.hypot(
               (lIdx.normX - homeCenters['L-Index'].x) / keyUnitW,
-              (lIdx.normY - homeCenters['L-Index'].y) / 0.2
+              (lIdx.normY - homeCenters['L-Index'].y) / keyUnitH
             )
           );
         }
@@ -277,20 +281,20 @@ export function useTypingSession({
           homeDriftSamplesRef.current.push(
             Math.hypot(
               (rIdx.normX - homeCenters['R-Index'].x) / keyUnitW,
-              (rIdx.normY - homeCenters['R-Index'].y) / 0.2
+              (rIdx.normY - homeCenters['R-Index'].y) / keyUnitH
             )
           );
         }
       }
 
-      const lUlnar = computeUlnarDeviationDeg(frame.leftLandmarks, homography);
-      const rUlnar = computeUlnarDeviationDeg(frame.rightLandmarks, homography);
+      const lUlnar = computeUlnarDeviationDeg(frame.leftLandmarks, homography, layoutScale);
+      const rUlnar = computeUlnarDeviationDeg(frame.rightLandmarks, homography, layoutScale);
       if (lUlnar !== null) ulnarSamplesRef.current.push(lUlnar);
       if (rUlnar !== null) ulnarSamplesRef.current.push(rUlnar);
     }, 60);
 
     return () => window.clearInterval(interval);
-  }, [runStatus, trackerStatus, homography, fineTune, homeCenters, latestFrameRef]);
+  }, [runStatus, trackerStatus, homography, fineTune, homeCenters, latestFrameRef, layoutScale]);
 
   const finishRun = useCallback(
     (finalDurationSec: number) => {
@@ -413,113 +417,9 @@ export function useTypingSession({
     return () => window.clearInterval(interval);
   }, [runStatus, startTimeMs, mode, finishRun]);
 
-  // Global Keyboard Listener
-  useEffect(() => {
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === lastShiftCodeRef.current) {
-        lastShiftCodeRef.current = null;
-      }
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isModalOpen || e.isComposing) return;
-
-      const targetEl = e.target as HTMLElement | null;
-      if (
-        targetEl &&
-        (targetEl.tagName === 'INPUT' ||
-          targetEl.tagName === 'TEXTAREA' ||
-          targetEl.isContentEditable)
-      ) {
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
-        const lower = e.key.toLowerCase();
-        if (lower === 'c') {
-          e.preventDefault();
-          onToggleCalibration();
-          return;
-        }
-        if (lower === 'z') {
-          e.preventDefault();
-          onToggleZen();
-          return;
-        }
-      }
-
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        resetTest();
-        return;
-      }
-
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        tabPressedAtRef.current = performance.now();
-        return;
-      }
-
-      if (e.key === 'Enter' && performance.now() - tabPressedAtRef.current < 800) {
-        e.preventDefault();
-        resetTest();
-        return;
-      }
-
+  const commitTypedChar = useCallback(
+    (typedChar: string, code: string, shiftKey: boolean) => {
       if (runStatusRef.current === 'finished') return;
-
-      // Track active Shift key side for Shift-hand coaching
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        lastShiftCodeRef.current = e.code;
-        return;
-      }
-
-      // Backspace & Ctrl/Alt+Backspace word deletion (keeps rawRecordsRef append-only)
-      if (e.key === 'Backspace') {
-        e.preventDefault();
-        const currentTyped = typedTextRef.current;
-        if (currentTyped.length === 0) return;
-
-        let removeCount = 1;
-        if (e.ctrlKey || e.altKey) {
-          let idx = currentTyped.length;
-          while (idx > 0 && /\s/.test(currentTyped[idx - 1])) idx -= 1;
-          while (idx > 0 && !/\s/.test(currentTyped[idx - 1])) idx -= 1;
-          removeCount = Math.max(1, currentTyped.length - idx);
-        }
-
-        for (let i = 0; i < removeCount; i++) {
-          const popped = charRecordsRef.current.pop();
-          if (popped) popped.wasBackspaced = true;
-        }
-
-        const nextTyped = currentTyped.slice(0, currentTyped.length - removeCount);
-        typedTextRef.current = nextTyped;
-        setTypedText(nextTyped);
-        setRecords([...charRecordsRef.current]);
-
-        const prevRecord = charRecordsRef.current[charRecordsRef.current.length - 1];
-        lastFingerUsedRef.current = prevRecord ? prevRecord.detectedFinger : null;
-        lastKeystrokeTsRef.current = prevRecord ? prevRecord.timestamp : null;
-        return;
-      }
-
-      // Allow AltGr / Option-produced characters (e.g., AZERTY { } [ ] | \ @ #), block pure shortcuts
-      const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
-      if (e.metaKey || (e.ctrlKey && !e.altKey && !isAltGraph)) {
-        return;
-      }
-
-      let typedChar = '';
-      if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
-        typedChar = '\n';
-      } else if (e.key.length === 1) {
-        typedChar = e.key;
-      } else {
-        return;
-      }
-
-      e.preventDefault();
 
       const now = performance.now();
       const effectiveStart = startTimeMsRef.current ?? now;
@@ -539,7 +439,7 @@ export function useTypingSession({
       const expectedKey = findKeyForChar(keys, expectedChar);
       const actualKey = isCharCorrect
         ? expectedKey
-        : (findKeyByCode(keys, e.code) ?? findKeyForChar(keys, typedChar));
+        : ((code ? findKeyByCode(keys, code) : undefined) ?? findKeyForChar(keys, typedChar));
       const evalKey = actualKey;
       const expectedFinger = evalKey.finger;
 
@@ -577,18 +477,23 @@ export function useTypingSession({
 
         const zVels = ringBufferRef.current.estimateZVelocities(ts);
         const projections = projectFingertips(interpFrame, homography, fineTune, zVels);
-        const detected = classifyStrikingFinger(evalKey, projections);
+        const detected = classifyStrikingFinger(evalKey, projections, layoutScale);
         const matchProj = projections.find((p) => p.finger === detected);
         const fingerPos: Point2D = matchProj
           ? { x: matchProj.normX, y: matchProj.normY }
           : { x: evalKey.x + evalKey.w / 2, y: evalKey.y + evalKey.h / 2 };
 
+        const isSpaceLike =
+          evalKey.code === 'Space' || evalKey.code === 'SpaceLeft' || evalKey.chars.includes(' ');
         const isCorrectFinger =
           detected === expectedFinger ||
-          (evalKey.code === 'Space' && (detected === 'L-Thumb' || detected === 'R-Thumb'));
+          (isSpaceLike && (detected === 'L-Thumb' || detected === 'R-Thumb'));
 
         const prevPos = prevPosSnapshot[detected] ?? homeCenters[detected];
-        const travel = Math.hypot((fingerPos.x - prevPos.x) * 15, (fingerPos.y - prevPos.y) * 5);
+        const travel = Math.hypot(
+          (fingerPos.x - prevPos.x) * layoutScale.cols,
+          (fingerPos.y - prevPos.y) * layoutScale.rows
+        );
 
         const replayFrames = !isCorrectFinger
           ? ringBufferRef.current.getRecentWindow(1400, now)
@@ -607,8 +512,8 @@ export function useTypingSession({
       const initialEval = evaluateVisionAt(visionTs);
       const homeAnchor = homeCenters[expectedFinger];
       const optimalDistanceKeys = Math.hypot(
-        (evalKey.x + evalKey.w / 2 - homeAnchor.x) * 15,
-        (evalKey.y + evalKey.h / 2 - homeAnchor.y) * 5
+        (evalKey.x + evalKey.w / 2 - homeAnchor.x) * layoutScale.cols,
+        (evalKey.y + evalKey.h / 2 - homeAnchor.y) * layoutScale.rows
       );
 
       lastFingerPosRef.current[initialEval.detectedFinger] = initialEval.fingerPos;
@@ -625,7 +530,7 @@ export function useTypingSession({
 
       // Shift coaching
       const shiftExpected = getExpectedShiftHand(evalKey, typedChar);
-      const shiftUsed = e.shiftKey ? lastShiftCodeRef.current : null;
+      const shiftUsed = shiftKey ? lastShiftCodeRef.current : null;
       const isShiftHandCorrect =
         shiftExpected && shiftUsed ? shiftExpected === shiftUsed : undefined;
 
@@ -762,6 +667,148 @@ export function useTypingSession({
       if (!isTimedMode(mode) && charRecordsRef.current.length >= promptTextRef.current.length) {
         finishRun((now - effectiveStart) / 1000);
       }
+    },
+    [
+      activeUser.weakBigrams,
+      activeUser.weakChars,
+      audioMode,
+      drillOptions,
+      fineTune,
+      finishRun,
+      homeCenters,
+      homography,
+      isDemoMode,
+      keys,
+      latencyOffsetMs,
+      layoutScale,
+      mode,
+      notifyDemoKeystroke,
+      ringBufferRef,
+      syncLiveStats,
+      trackerStatus,
+    ]
+  );
+
+  const handleComposedInput = useCallback(
+    (text: string) => {
+      if (isModalOpen || runStatusRef.current === 'finished' || !text) return;
+      for (const ch of Array.from(text)) {
+        commitTypedChar(ch, '', false);
+      }
+    },
+    [commitTypedChar, isModalOpen]
+  );
+
+  // Global Keyboard Listener
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === lastShiftCodeRef.current) {
+        lastShiftCodeRef.current = null;
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isModalOpen || e.isComposing || e.key === 'Process' || e.key === 'Dead') return;
+
+      const targetEl = e.target as HTMLElement | null;
+      const isTypingSink = Boolean(targetEl?.dataset?.typingSink);
+      if (
+        !isTypingSink &&
+        targetEl &&
+        (targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'TEXTAREA' ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'c') {
+          e.preventDefault();
+          onToggleCalibration();
+          return;
+        }
+        if (lower === 'z') {
+          e.preventDefault();
+          onToggleZen();
+          return;
+        }
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        resetTest();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        tabPressedAtRef.current = performance.now();
+        return;
+      }
+
+      if (e.key === 'Enter' && performance.now() - tabPressedAtRef.current < 800) {
+        e.preventDefault();
+        resetTest();
+        return;
+      }
+
+      if (runStatusRef.current === 'finished') return;
+
+      // Track active Shift key side for Shift-hand coaching
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        lastShiftCodeRef.current = e.code;
+        return;
+      }
+
+      // Backspace & Ctrl/Alt+Backspace word deletion (keeps rawRecordsRef append-only)
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        const currentTyped = typedTextRef.current;
+        if (currentTyped.length === 0) return;
+
+        let removeCount = 1;
+        if (e.ctrlKey || e.altKey) {
+          let idx = currentTyped.length;
+          while (idx > 0 && /\s/.test(currentTyped[idx - 1])) idx -= 1;
+          while (idx > 0 && !/\s/.test(currentTyped[idx - 1])) idx -= 1;
+          removeCount = Math.max(1, currentTyped.length - idx);
+        }
+
+        for (let i = 0; i < removeCount; i++) {
+          const popped = charRecordsRef.current.pop();
+          if (popped) popped.wasBackspaced = true;
+        }
+
+        const nextTyped = currentTyped.slice(0, currentTyped.length - removeCount);
+        typedTextRef.current = nextTyped;
+        setTypedText(nextTyped);
+        setRecords([...charRecordsRef.current]);
+
+        const prevRecord = charRecordsRef.current[charRecordsRef.current.length - 1];
+        lastFingerUsedRef.current = prevRecord ? prevRecord.detectedFinger : null;
+        lastKeystrokeTsRef.current = prevRecord ? prevRecord.timestamp : null;
+        return;
+      }
+
+      // Allow AltGr / Option-produced characters (e.g., AZERTY { } [ ] | \ @ #), block pure shortcuts
+      const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+      if (e.metaKey || (e.ctrlKey && !e.altKey && !isAltGraph)) {
+        return;
+      }
+
+      let typedChar = '';
+      if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
+        typedChar = '\n';
+      } else if (e.key.length === 1) {
+        typedChar = e.key;
+      } else {
+        return;
+      }
+
+      e.preventDefault();
+      commitTypedChar(typedChar, e.code, e.shiftKey);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -770,28 +817,7 @@ export function useTypingSession({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [
-    activeUser.weakBigrams,
-    activeUser.weakChars,
-    audioMode,
-    drillOptions,
-    fineTune,
-    finishRun,
-    homeCenters,
-    homography,
-    isDemoMode,
-    isModalOpen,
-    keys,
-    latencyOffsetMs,
-    mode,
-    notifyDemoKeystroke,
-    onToggleCalibration,
-    onToggleZen,
-    resetTest,
-    ringBufferRef,
-    syncLiveStats,
-    trackerStatus,
-  ]);
+  }, [commitTypedChar, isModalOpen, mode, onToggleCalibration, onToggleZen, resetTest]);
 
   const liveWpm = useMemo(() => {
     if (elapsedSec < 0.5) return 0;
@@ -835,5 +861,6 @@ export function useTypingSession({
     mistakeRecords,
     resetTest,
     finishRun,
+    handleComposedInput,
   };
 }

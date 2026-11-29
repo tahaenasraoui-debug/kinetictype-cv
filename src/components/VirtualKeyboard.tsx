@@ -1,15 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import type { CalibrationFineTune, FingerId, HandLandmarkFrame, KeyDef, Point2D } from '../types';
+import type {
+  CalibrationFineTune,
+  FingerId,
+  HandLandmarkFrame,
+  KeyDef,
+  LayoutScale,
+  Point2D,
+} from '../types';
 import type { Matrix3x3 } from '../utils/homography';
 import { ALL_FINGERS, FINGER_COLORS } from '../utils/qwertyLayout';
 import { projectFingertips } from '../utils/sensorFusion';
 
 const SVG_W = 900;
-const SVG_H = 300;
 
 interface StaticKeyGridProps {
   keys: KeyDef[];
+  svgH: number;
   nextKey: KeyDef | null;
   lastFlash: {
     code: string;
@@ -18,23 +25,30 @@ interface StaticKeyGridProps {
   } | null;
 }
 
-const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash }) => {
+const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, lastFlash }) => {
   return (
     <svg
-      viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+      viewBox={`0 0 ${SVG_W} ${svgH}`}
       className="w-full h-auto select-none overflow-visible block"
       role="img"
       aria-label="Interactive biomechanical virtual keyboard"
     >
-      {keys.map((key) => {
+      {keys.map((key, idx) => {
         const x = key.x * SVG_W + 2;
-        const y = key.y * SVG_H + 2;
-        const w = key.w * SVG_W - 4;
-        const h = key.h * SVG_H - 4;
-        const isTarget = nextKey?.code === key.code;
+        const y = key.y * svgH + 2;
+        const w = Math.max(8, key.w * SVG_W - 4);
+        const h = Math.max(8, key.h * svgH - 4);
+        const cx = x + w / 2;
+        const cy = y + h / 2;
+        const isTarget = nextKey
+          ? nextKey.id && key.id
+            ? nextKey.id === key.id
+            : nextKey.code === key.code
+          : false;
         const isFlashed = lastFlash?.code === key.code;
         const fingerColor = FINGER_COLORS[key.finger].hex;
-        const isHoming = key.code === 'KeyF' || key.code === 'KeyJ';
+        const isHoming = key.isHoming ?? (key.code === 'KeyF' || key.code === 'KeyJ');
+        const reactKey = key.id ?? `${key.code}_${key.x}_${key.y}_${idx}`;
 
         let fill = '#1c2026';
         let stroke = '#313944';
@@ -54,7 +68,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
           const ux1 = x;
           const ux2 = x + w;
           const uy1 = y;
-          const midY = (key.y + key.h * 0.5) * SVG_H - 2;
+          const midY = (key.y + key.h * 0.5) * svgH - 2;
           const lx1 = key.isoLowerX * SVG_W + 2;
           const ly2 = y + h;
           const r = 6;
@@ -75,7 +89,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
           ].join(' ');
 
           return (
-            <g key={`${key.code}_${key.x}`}>
+            <g key={reactKey}>
               <path
                 d={d}
                 fill={fill}
@@ -107,8 +121,10 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
           );
         }
 
+        const rotateTransform = key.rotation ? `rotate(${key.rotation} ${cx} ${cy})` : undefined;
+
         return (
-          <g key={`${key.code}_${key.x}`}>
+          <g key={reactKey} transform={rotateTransform}>
             <rect
               x={x}
               y={y}
@@ -140,11 +156,11 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
               </text>
             )}
             <text
-              x={x + w / 2}
-              y={y + h / 2 + 4}
+              x={cx}
+              y={cy + 4}
               textAnchor="middle"
               fill={isTarget ? '#eef1f5' : '#cbd5e1'}
-              fontSize={key.label.length > 2 ? '11' : '13'}
+              fontSize={key.label.length > 3 ? '10' : key.label.length > 2 ? '11' : '13'}
               fontWeight={isTarget ? '600' : '500'}
               fontFamily="JetBrains Mono, monospace"
             >
@@ -152,9 +168,9 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, nextKey, lastFlash
             </text>
             {isHoming && (
               <line
-                x1={x + w / 2 - 7}
+                x1={cx - 7}
                 y1={y + h - 9}
-                x2={x + w / 2 + 7}
+                x2={cx + 7}
                 y2={y + h - 9}
                 stroke="#9aa4b2"
                 strokeWidth={1.6}
@@ -172,6 +188,7 @@ StaticKeyGrid.displayName = 'StaticKeyGrid';
 
 export interface VirtualKeyboardProps {
   keys: KeyDef[];
+  layoutScale?: LayoutScale;
   nextKey: KeyDef | null;
   lastFlash: {
     code: string;
@@ -188,6 +205,7 @@ export interface VirtualKeyboardProps {
 
 export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   keys,
+  layoutScale = { cols: 15, rows: 5 },
   nextKey,
   lastFlash,
   isVisionActive,
@@ -197,6 +215,10 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   showTrails,
   onToggleTrails,
 }) => {
+  const svgH = Math.max(
+    210,
+    Math.min(440, Math.round((SVG_W * layoutScale.rows) / Math.max(1, layoutScale.cols)))
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailsRef = useRef<Partial<Record<FingerId, Point2D[]>>>({});
 
@@ -216,7 +238,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     const dpr = 2;
 
     const drawOverlay = () => {
-      ctx.clearRect(0, 0, SVG_W * dpr, SVG_H * dpr);
+      ctx.clearRect(0, 0, SVG_W * dpr, svgH * dpr);
       const frame = latestFrameRef.current;
       if (frame) {
         const projs = projectFingertips(frame, homography, fineTune);
@@ -241,8 +263,8 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
               ctx.globalAlpha = alpha;
               ctx.lineWidth = (1.5 + (i / pts.length) * 1.4) * dpr;
               ctx.beginPath();
-              ctx.moveTo(pts[i - 1].x * SVG_W * dpr, pts[i - 1].y * SVG_H * dpr);
-              ctx.lineTo(pts[i].x * SVG_W * dpr, pts[i].y * SVG_H * dpr);
+              ctx.moveTo(pts[i - 1].x * SVG_W * dpr, pts[i - 1].y * svgH * dpr);
+              ctx.lineTo(pts[i].x * SVG_W * dpr, pts[i].y * svgH * dpr);
               ctx.stroke();
             }
             ctx.restore();
@@ -253,7 +275,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
         for (const p of projs) {
           const cx = Math.max(6, Math.min(SVG_W - 6, p.normX * SVG_W)) * dpr;
-          const cy = Math.max(6, Math.min(SVG_H - 6, p.normY * SVG_H)) * dpr;
+          const cy = Math.max(6, Math.min(svgH - 6, p.normY * svgH)) * dpr;
           const color = FINGER_COLORS[p.finger].hex;
 
           ctx.save();
@@ -285,7 +307,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
     rafId = requestAnimationFrame(drawOverlay);
     return () => cancelAnimationFrame(rafId);
-  }, [isVisionActive, homography, fineTune, showTrails, latestFrameRef]);
+  }, [isVisionActive, homography, fineTune, showTrails, latestFrameRef, svgH]);
 
   return (
     <section
@@ -330,11 +352,11 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
       </div>
 
       <div className="relative w-full">
-        <StaticKeyGrid keys={keys} nextKey={nextKey} lastFlash={lastFlash} />
+        <StaticKeyGrid keys={keys} svgH={svgH} nextKey={nextKey} lastFlash={lastFlash} />
         <canvas
           ref={canvasRef}
           width={SVG_W * 2}
-          height={SVG_H * 2}
+          height={svgH * 2}
           className="absolute inset-0 w-full h-full pointer-events-none"
         />
       </div>

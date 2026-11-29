@@ -5,6 +5,7 @@ import type {
   FingertipProjection,
   HandLandmarkFrame,
   KeyDef,
+  LayoutScale,
   Point3D,
 } from '../types';
 import { type Matrix3x3, applyHomography } from './homography';
@@ -215,14 +216,15 @@ export function projectFingertips(
  */
 export function classifyStrikingFinger(
   targetKey: KeyDef,
-  projections: FingertipProjection[]
+  projections: FingertipProjection[],
+  layoutScale: LayoutScale = { cols: 15, rows: 5 }
 ): FingerId {
   if (projections.length === 0) return targetKey.finger;
 
   const cx = targetKey.x + targetKey.w / 2;
   const cy = targetKey.y + targetKey.h / 2;
-  const keyUnitW = 1 / 15;
-  const keyUnitH = 0.2;
+  const keyUnitW = 1 / Math.max(1, layoutScale.cols);
+  const keyUnitH = 1 / Math.max(1, layoutScale.rows);
 
   let bestFinger: FingerId = projections[0].finger;
   let bestCost = Infinity;
@@ -245,7 +247,7 @@ export function classifyStrikingFinger(
     } else {
       // Spacebar spans a wide horizontal bar; clamp X distance inside spacebar bounds
       const dx =
-        targetKey.code === 'Space'
+        targetKey.code === 'Space' && targetKey.w > 0.25
           ? Math.max(0, Math.abs(p.normX - cx) - targetKey.w * 0.42) / keyUnitW
           : (p.normX - cx) / keyUnitW;
       const dy = (p.normY - cy) / keyUnitH;
@@ -272,7 +274,8 @@ export function classifyStrikingFinger(
  */
 export function computeUlnarDeviationDeg(
   landmarks: Point3D[] | null,
-  H?: Matrix3x3 | null
+  H?: Matrix3x3 | null,
+  layoutScale: LayoutScale = { cols: 15, rows: 5 }
 ): number | null {
   if (!landmarks || landmarks.length < 21) return null;
   const wristRaw = landmarks[0];
@@ -284,8 +287,8 @@ export function computeUlnarDeviationDeg(
   if (H) {
     const wristKb = applyHomography(H, wristRaw);
     const midKb = applyHomography(H, midRaw);
-    vX = (midKb.x - wristKb.x) * 15;
-    vY = (midKb.y - wristKb.y) * 5;
+    vX = (midKb.x - wristKb.x) * layoutScale.cols;
+    vY = (midKb.y - wristKb.y) * layoutScale.rows;
   } else {
     vX = midRaw.x - wristRaw.x;
     vY = midRaw.y - wristRaw.y;

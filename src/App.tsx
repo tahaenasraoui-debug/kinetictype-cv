@@ -4,6 +4,7 @@ import { AnalyticsReport } from './components/AnalyticsReport';
 import { CalibrationModal } from './components/CalibrationModal';
 import { CustomTextModal } from './components/CustomTextModal';
 import { HeaderBar } from './components/HeaderBar';
+import { LayoutEditorModal } from './components/LayoutEditorModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ProgressModal } from './components/ProgressModal';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
@@ -17,23 +18,28 @@ import type {
   CalibrationFineTune,
   CalibrationQuad,
   CameraOrientation,
+  CustomKeyboardLayout,
   DrillMode,
   DrillOptions,
   KeyboardGeometryPreset,
   KeyboardLayoutId,
+  LanguageCode,
   SessionSummary,
 } from './types';
 import { computeHomography } from './utils/homography';
-import { buildKeyboardKeys, getHomeRowCenters } from './utils/qwertyLayout';
+import { APITUBE_LANGUAGES } from './utils/languageWords';
+import { getHomeRowCenters, getKeyboardLayoutData } from './utils/qwertyLayout';
 import {
   type PersistedAppState,
   createDefaultProfile,
+  deleteCustomLayout,
   deleteProfile,
   deleteProfileSession,
   loadPersistedState,
   renameProfile,
   resetProfileWeaknesses,
   savePersistedState,
+  upsertCustomLayout,
   validateImportedState,
 } from './utils/storage';
 
@@ -60,6 +66,7 @@ export function App() {
   const [showProgressModal, setShowProgressModal] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showLayoutModal, setShowLayoutModal] = useState(false);
   const [showPip, setShowPip] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
   const [zenMode, setZenMode] = useState(false);
@@ -78,10 +85,17 @@ export function App() {
   }, [toast]);
 
   // Derived per-profile layout, geometry & projective homography
-  const keys = useMemo(
-    () => buildKeyboardKeys(activeUser.layout, activeUser.geometryPreset),
-    [activeUser.layout, activeUser.geometryPreset]
+  const layoutData = useMemo(
+    () =>
+      getKeyboardLayoutData(
+        activeUser.layout,
+        activeUser.geometryPreset,
+        persisted.customLayouts ?? []
+      ),
+    [activeUser.layout, activeUser.geometryPreset, persisted.customLayouts]
   );
+  const keys = layoutData.keys;
+  const layoutScale = layoutData.scale;
   const homeCenters = useMemo(() => getHomeRowCenters(keys), [keys]);
   const homography = useMemo(
     () => computeHomography(activeUser.calibration),
@@ -126,7 +140,8 @@ export function App() {
     quadRef,
   });
 
-  const isModalOpen = showCalibModal || showProgressModal || showCustomModal || showProfileModal;
+  const isModalOpen =
+    showCalibModal || showProgressModal || showCustomModal || showProfileModal || showLayoutModal;
 
   // Global Escape handler while any modal is open
   useEffect(() => {
@@ -137,6 +152,7 @@ export function App() {
         setShowProgressModal(false);
         setShowCustomModal(false);
         setShowProfileModal(false);
+        setShowLayoutModal(false);
       }
     };
     window.addEventListener('keydown', onEscape);
@@ -195,9 +211,11 @@ export function App() {
     lastSummary,
     mistakeRecords,
     resetTest,
+    handleComposedInput,
   } = useTypingSession({
     activeUser,
     keys,
+    layoutScale,
     homeCenters,
     homography,
     fineTune: activeUser.fineTune,
@@ -330,10 +348,19 @@ export function App() {
     reader.readAsText(file);
   };
 
-  const toggleDrillOption = (key: keyof DrillOptions) => {
+  const toggleDrillOption = (key: 'includePunctuation' | 'includeNumbers' | 'autoIndentCode') => {
     const nextOpts: DrillOptions = {
       ...persisted.drillOptions,
       [key]: !persisted.drillOptions[key],
+    };
+    setPersisted((prev) => ({ ...prev, drillOptions: nextOpts }));
+    resetTest(undefined, nextOpts);
+  };
+
+  const handleChangeLanguage = (language: LanguageCode) => {
+    const nextOpts: DrillOptions = {
+      ...persisted.drillOptions,
+      language,
     };
     setPersisted((prev) => ({ ...prev, drillOptions: nextOpts }));
     resetTest(undefined, nextOpts);
@@ -349,6 +376,7 @@ export function App() {
   const isZenActive = zenMode && runStatus === 'running';
   const isCodeMode = mode === 'code_ts' || mode === 'code_py';
   const isWordMode = !isCodeMode && mode !== 'custom';
+  const activeLanguage = persisted.drillOptions.language ?? 'en';
 
   return (
     <div className="min-h-screen bg-[#0d0f12] text-[#eef1f5] flex flex-col">
@@ -356,9 +384,11 @@ export function App() {
         isZenActive={isZenActive}
         users={persisted.users}
         activeUser={activeUser}
+        customLayouts={persisted.customLayouts ?? []}
         liveRunSec={liveRunSec}
         audioMode={audioMode}
         onChangeLayout={(layout) => updateActiveUser({ layout })}
+        onOpenLayoutEditor={() => setShowLayoutModal(true)}
         onSelectUser={(activeUserId) => {
           setPersisted((prev) => ({ ...prev, activeUserId }));
         }}
@@ -467,6 +497,24 @@ export function App() {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {isWordMode && (
               <>
+                <select
+                  aria-label="Word language"
+                  value={activeLanguage}
+                  onChange={(e) => {
+                    const lang = e.target.value as LanguageCode;
+                    e.currentTarget.blur();
+                    handleChangeLanguage(lang);
+                  }}
+                  className="h-10 py-1.5 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] max-w-[215px] truncate"
+                >
+                  {APITUBE_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code} className="bg-[#14171c]">
+                      {lang.name === lang.nativeName
+                        ? `${lang.name} (${lang.code})`
+                        : `${lang.name} · ${lang.nativeName} (${lang.code})`}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={(e) => {
@@ -579,6 +627,7 @@ export function App() {
             summary={lastSummary}
             mistakeRecords={mistakeRecords}
             keys={keys}
+            layoutScale={layoutScale}
             homography={homography}
             fineTune={activeUser.fineTune}
             onTrainWeaknesses={() => resetTest('weakness')}
@@ -588,6 +637,7 @@ export function App() {
           <div className="flex flex-col gap-6">
             <TypingArena
               mode={mode}
+              language={activeLanguage}
               promptText={promptText}
               typedText={typedText}
               elapsedSec={elapsedSec}
@@ -597,6 +647,7 @@ export function App() {
               liveShiftScore={liveShiftScore}
               pacerCharIndex={pacerCharIndex}
               autoIndentCode={persisted.drillOptions.autoIndentCode}
+              onComposedInput={handleComposedInput}
               onRestart={() => resetTest()}
             />
 
@@ -607,6 +658,7 @@ export function App() {
             >
               <VirtualKeyboard
                 keys={keys}
+                layoutScale={layoutScale}
                 nextKey={nextTargetKey}
                 lastFlash={lastFlash}
                 isVisionActive={trackerStatus === 'active'}
@@ -663,8 +715,39 @@ export function App() {
         geometryPreset={activeUser.geometryPreset}
         onChangeGeometryPreset={(geometryPreset) => updateActiveUser({ geometryPreset })}
         keys={keys}
+        layoutScale={layoutScale}
         latestFrameRef={latestFrameRef}
       />
+
+      {showLayoutModal && (
+        <LayoutEditorModal
+          isOpen={showLayoutModal}
+          onClose={() => setShowLayoutModal(false)}
+          activeLayoutId={activeUser.layout}
+          activeKeys={keys}
+          activeScale={layoutScale}
+          customLayouts={persisted.customLayouts ?? []}
+          onSaveLayout={(saved: CustomKeyboardLayout) => {
+            setPersisted((prev) => ({
+              ...upsertCustomLayout(prev, saved),
+              users: prev.users.map((u) =>
+                u.id === prev.activeUserId ? { ...u, layout: saved.id } : u
+              ),
+            }));
+            showToast('success', `Saved layout "${saved.name}"`);
+          }}
+          onDeleteLayout={(layoutId: string) => {
+            setPersisted((prev) => deleteCustomLayout(prev, layoutId));
+            showToast('success', 'Deleted custom layout');
+          }}
+          videoRef={videoRef}
+          trackerStatus={trackerStatus}
+          orientation={activeUser.cameraOrientation}
+          quad={activeUser.calibration}
+          fineTune={activeUser.fineTune}
+          latestFrameRef={latestFrameRef}
+        />
+      )}
 
       <ProgressModal
         isOpen={showProgressModal}

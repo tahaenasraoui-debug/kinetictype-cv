@@ -10,10 +10,83 @@ export type FingerId =
   | 'R-Ring'
   | 'R-Pinky';
 
-export type KeyboardLayoutId =
-  'QWERTY_ANSI' | 'QWERTY_ISO' | 'AZERTY_FR' | 'QWERTZ_DE' | 'COLEMAK' | 'DVORAK';
+export type BuiltInKeyboardLayoutId =
+  | 'QWERTY_ANSI'
+  | 'QWERTY_ISO'
+  | 'AZERTY_FR'
+  | 'QWERTZ_DE'
+  | 'COLEMAK'
+  | 'DVORAK'
+  | 'SPLIT_CORNE_42'
+  | 'SPLIT_SOFLE_58'
+  | 'SPLIT_ERGODOX_76'
+  | 'ORTHO_PLANCK_48';
+
+export type KeyboardLayoutId = BuiltInKeyboardLayoutId | (string & {});
 
 export type KeyboardGeometryPreset = 'STANDARD_ANSI' | 'COMPACT_65' | 'MAC_LAPTOP';
+
+export type LanguageCode =
+  | 'af'
+  | 'sq'
+  | 'ar'
+  | 'hy'
+  | 'az'
+  | 'eu'
+  | 'by'
+  | 'bn'
+  | 'bs'
+  | 'bg'
+  | 'ca'
+  | 'zh'
+  | 'hr'
+  | 'cs'
+  | 'da'
+  | 'nl'
+  | 'en'
+  | 'et'
+  | 'fi'
+  | 'fr'
+  | 'ka'
+  | 'de'
+  | 'el'
+  | 'gu'
+  | 'he'
+  | 'hi'
+  | 'hu'
+  | 'is'
+  | 'id'
+  | 'ga'
+  | 'it'
+  | 'ja'
+  | 'kn'
+  | 'ko'
+  | 'la'
+  | 'lv'
+  | 'lt'
+  | 'mk'
+  | 'ms'
+  | 'mt'
+  | 'no'
+  | 'fa'
+  | 'pl'
+  | 'pt'
+  | 'ro'
+  | 'sr'
+  | 'sk'
+  | 'sl'
+  | 'es'
+  | 'sw'
+  | 'sv'
+  | 'ta'
+  | 'te'
+  | 'th'
+  | 'tr'
+  | 'un'
+  | 'ur'
+  | 'vi'
+  | 'cy'
+  | 'yi';
 
 export type DrillMode =
   '15s' | '30s' | '60s' | '50w' | 'weakness' | 'code_ts' | 'code_py' | 'custom';
@@ -54,9 +127,11 @@ export interface DrillOptions {
   includePunctuation: boolean;
   includeNumbers: boolean;
   autoIndentCode: boolean;
+  language?: LanguageCode;
 }
 
 export interface KeyDef {
+  id?: string;
   code: string;
   label: string;
   shiftLabel?: string;
@@ -65,8 +140,10 @@ export interface KeyDef {
   y: number; // top edge in normalized [0, 1]
   w: number; // width in normalized [0, 1]
   h: number; // height in normalized [0, 1]
+  rotation?: number; // degrees clockwise around key center
   finger: FingerId;
   row: number;
+  isHoming?: boolean;
   isIsoEnter?: boolean;
   isoLowerX?: number;
   isoLowerW?: number;
@@ -176,4 +253,37 @@ export interface UserProfile {
   sessions: SessionSummary[];
   weakChars: Record<string, number>;
   weakBigrams: Record<string, number>;
+}
+
+export type CustomLayoutSource = 'preset' | 'editor' | 'via' | 'vial' | 'zmk' | 'kle' | 'scan';
+
+export interface CustomKeyDef {
+  id: string;
+  code: string;
+  label: string;
+  shiftLabel?: string;
+  chars: string[];
+  x: number; // key-unit coordinates (U)
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number; // degrees clockwise around key center
+  finger: FingerId;
+  row: number;
+  isHoming?: boolean;
+}
+
+export interface CustomKeyboardLayout {
+  id: string;
+  name: string;
+  source: CustomLayoutSource;
+  isSplit: boolean;
+  keys: CustomKeyDef[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LayoutScale {
+  cols: number;
+  rows: number;
 }

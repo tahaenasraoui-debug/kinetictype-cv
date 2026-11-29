@@ -5,6 +5,7 @@ import type {
   FingerId,
   KeyDef,
   KeystrokeEventRecord,
+  LayoutScale,
   Point3D,
   SessionSummary,
 } from '../types';
@@ -29,6 +30,7 @@ export interface AnalyticsReportProps {
   summary: SessionSummary;
   mistakeRecords: KeystrokeEventRecord[];
   keys: KeyDef[];
+  layoutScale?: LayoutScale;
   homography: Matrix3x3 | null;
   fineTune: CalibrationFineTune;
   onTrainWeaknesses: () => void;
@@ -39,11 +41,16 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
   summary,
   mistakeRecords,
   keys,
+  layoutScale = { cols: 15, rows: 5 },
   homography,
   fineTune,
   onTrainWeaknesses,
   onRestart,
 }) => {
+  const svgH = Math.max(
+    210,
+    Math.min(440, Math.round((900 * layoutScale.rows) / Math.max(1, layoutScale.cols)))
+  );
   const [selectedMistakeIdx, setSelectedMistakeIdx] = useState(0);
   const [replayFrameIdx, setReplayFrameIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -373,19 +380,23 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
 
               <div className="w-full bg-[#0d0f12] border border-[#252b34] rounded-lg p-3 space-y-2">
                 {currentReplayFrame ? (
-                  <div className="w-full aspect-[970/440]">
+                  <div className="w-full" style={{ aspectRatio: `970 / ${svgH + 140}` }}>
                     <svg
-                      viewBox="-35 -25 970 440"
+                      viewBox={`-35 -25 970 ${svgH + 140}`}
                       preserveAspectRatio="xMidYMid meet"
                       className="w-full h-full block"
                       role="img"
                       aria-label="Hand skeleton replay on keyboard grid"
                     >
-                      {keys.map((k) => {
-                        const isTarget = k.code === activeTargetKey.code;
+                      {keys.map((k, idx) => {
+                        const isTarget =
+                          k.id && activeTargetKey.id
+                            ? k.id === activeTargetKey.id
+                            : k.code === activeTargetKey.code;
                         const fill = isTarget ? '#0f2922' : '#1c2026';
                         const stroke = isTarget ? '#10b981' : '#313944';
                         const sw = isTarget ? 2.4 : 1.1;
+                        const reactKey = k.id ?? `${k.code}_${k.x}_${k.y}_${idx}`;
 
                         if (
                           k.isIsoEnter &&
@@ -394,14 +405,14 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                         ) {
                           const ux1 = k.x * 900 + 2;
                           const ux2 = (k.x + k.w) * 900 - 2;
-                          const uy1 = k.y * 300 + 2;
-                          const midY = (k.y + k.h * 0.5) * 300 - 2;
+                          const uy1 = k.y * svgH + 2;
+                          const midY = (k.y + k.h * 0.5) * svgH - 2;
                           const lx1 = k.isoLowerX * 900 + 2;
-                          const ly2 = (k.y + k.h) * 300 - 2;
+                          const ly2 = (k.y + k.h) * svgH - 2;
                           const d = `M ${ux1} ${uy1} L ${ux2} ${uy1} L ${ux2} ${ly2} L ${lx1} ${ly2} L ${lx1} ${midY} L ${ux1} ${midY} Z`;
                           return (
                             <path
-                              key={`${k.code}_${k.x}`}
+                              key={reactKey}
                               d={d}
                               fill={fill}
                               stroke={stroke}
@@ -410,17 +421,27 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                           );
                         }
 
+                        const rx = k.x * 900 + 2;
+                        const ry = k.y * svgH + 2;
+                        const rw = Math.max(4, k.w * 900 - 4);
+                        const rh = Math.max(8, k.h * svgH - 4);
+                        const rcx = rx + rw / 2;
+                        const rcy = ry + rh / 2;
+
                         return (
                           <rect
-                            key={`${k.code}_${k.x}`}
-                            x={k.x * 900 + 2}
-                            y={k.y * 300 + 2}
-                            width={Math.max(4, k.w * 900 - 4)}
-                            height={Math.max(8, k.h * 300 - 4)}
+                            key={reactKey}
+                            x={rx}
+                            y={ry}
+                            width={rw}
+                            height={rh}
                             rx={5}
                             fill={fill}
                             stroke={stroke}
                             strokeWidth={sw}
+                            transform={
+                              k.rotation ? `rotate(${k.rotation} ${rcx} ${rcy})` : undefined
+                            }
                           />
                         );
                       })}
@@ -440,9 +461,9 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                               <line
                                 key={cIdx}
                                 x1={mapped[a].x * 900}
-                                y1={mapped[a].y * 300}
+                                y1={mapped[a].y * svgH}
                                 x2={mapped[b].x * 900}
-                                y2={mapped[b].y * 300}
+                                y2={mapped[b].y * svgH}
                                 stroke={side === 'left' ? '#cbd5e1' : '#64748b'}
                                 strokeWidth={2.8}
                               />
@@ -456,7 +477,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                                 <circle
                                   key={tipIdx}
                                   cx={mapped[tipIdx].x * 900}
-                                  cy={mapped[tipIdx].y * 300}
+                                  cy={mapped[tipIdx].y * svgH}
                                   r={isExpectedTip || isDetectedTip ? 9 : 4.5}
                                   fill={
                                     isDetectedTip

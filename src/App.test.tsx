@@ -135,4 +135,44 @@ describe('KineticType CV App integration', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('switches word languages including RTL Arabic and supports split/custom ZMK layouts via Layout studio', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Switch word language to Arabic and verify RTL direction on prompt viewport
+    const langSelect = screen.getByLabelText('Word language') as HTMLSelectElement;
+    expect(langSelect.options).toHaveLength(60);
+    await user.selectOptions(langSelect, 'ar');
+    expect(langSelect.value).toBe('ar');
+    expect(document.querySelector('[dir="rtl"]')).toBeInTheDocument();
+
+    await user.selectOptions(langSelect, 'fr');
+    expect(document.querySelector('[dir="ltr"]')).toBeInTheDocument();
+
+    // Switch built-in layout to Corne 42 split
+    const layoutSelect = screen.getByLabelText('Keyboard Layout') as HTMLSelectElement;
+    await user.selectOptions(layoutSelect, 'SPLIT_CORNE_42');
+    expect(layoutSelect.value).toBe('SPLIT_CORNE_42');
+
+    // Open Layout studio, import a ZMK keymap, load into editor, and save
+    await user.click(screen.getByRole('button', { name: /Edit keyboard layouts/i }));
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    await user.click(screen.getByRole('button', { name: /Import VIA \/ Vial \/ ZMK/i }));
+
+    const importBox = screen.getByLabelText(/Paste VIA, Vial, KLE JSON, or ZMK keymap/i);
+    fireEvent.change(importBox, {
+      target: {
+        value: `bindings = < &kp Q &kp W &kp F &kp P &kp J &kp L &kp U &kp Y >;`,
+      },
+    });
+    await user.click(screen.getByRole('button', { name: /Load into visual editor/i }));
+
+    const nameInput = screen.getByLabelText(/Layout name/i);
+    fireEvent.change(nameInput, { target: { value: 'My ZMK Split' } });
+    await user.click(screen.getByRole('button', { name: /Save & use layout/i }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(layoutSelect.options[layoutSelect.selectedIndex].textContent).toBe('My ZMK Split');
+  });
 });

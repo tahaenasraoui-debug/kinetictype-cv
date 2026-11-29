@@ -8,9 +8,11 @@ import type {
   HandLandmarkFrame,
   KeyDef,
   KeyboardGeometryPreset,
+  LayoutScale,
   Point2D,
 } from '../types';
 import { CALIBRATION_GUIDED_KEYS, HAND_CONNECTIONS } from '../utils/constants';
+import { getRotatedKeyCorners } from '../utils/customLayouts';
 import {
   applyHomography,
   autoDetectKeyboardQuad,
@@ -54,6 +56,7 @@ export interface CalibrationModalProps {
   geometryPreset: KeyboardGeometryPreset;
   onChangeGeometryPreset: (g: KeyboardGeometryPreset) => void;
   keys: KeyDef[];
+  layoutScale?: LayoutScale;
   latestFrameRef: React.RefObject<HandLandmarkFrame | null>;
 }
 
@@ -76,6 +79,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   geometryPreset,
   onChangeGeometryPreset,
   keys,
+  layoutScale = { cols: 15, rows: 5 },
   latestFrameRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -88,13 +92,37 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   const [guidedStep, setGuidedStep] = useState(0);
   const [guidedPairs, setGuidedPairs] = useState<{ src: Point2D; dst: Point2D }[]>([]);
 
-  const guidedSequence = useMemo(
-    () =>
-      CALIBRATION_GUIDED_KEYS.map((code) => findKeyByCode(keys, code)).filter((k): k is KeyDef =>
-        Boolean(k)
-      ),
-    [keys]
-  );
+  const guidedSequence = useMemo(() => {
+    const std = CALIBRATION_GUIDED_KEYS.map((code) => findKeyByCode(keys, code)).filter(
+      (k): k is KeyDef => Boolean(k)
+    );
+    if (std.length === CALIBRATION_GUIDED_KEYS.length) return std;
+    if (keys.length === 0) return [];
+
+    const byDist = (tx: number, ty: number, candidates = keys) =>
+      [...candidates].sort(
+        (a, b) =>
+          Math.hypot(a.x + a.w / 2 - tx, a.y + a.h / 2 - ty) -
+          Math.hypot(b.x + b.w / 2 - tx, b.y + b.h / 2 - ty)
+      )[0];
+
+    const picks = [
+      byDist(0.08, 0.1),
+      byDist(0.92, 0.1),
+      byDist(0.1, 0.9),
+      byDist(0.9, 0.9),
+      keys.find((k) => k.isHoming && k.finger === 'L-Index') ?? byDist(0.32, 0.5),
+      keys.find((k) => k.isHoming && k.finger === 'R-Index') ?? byDist(0.68, 0.5),
+    ].filter((k): k is KeyDef => Boolean(k));
+
+    const seen = new Set<string>();
+    return picks.filter((k) => {
+      const id = k.id ?? k.code;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [keys]);
 
   // Canvas preview loop (video + H^-1 wireframe + quad + 21-point skeletons)
   useEffect(() => {
@@ -132,7 +160,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
           const Hinv = H ? invertHomography(H) : null;
           if (showWireframe && Hinv) {
             for (const key of keys) {
-              const isHoming = key.code === 'KeyF' || key.code === 'KeyJ';
+              const isHoming = key.isHoming ?? (key.code === 'KeyF' || key.code === 'KeyJ');
               const isGuidedActive =
                 calibTab === 'guided' && guidedSequence[guidedStep]?.code === key.code;
 
@@ -156,18 +184,15 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                 }
                 ctx.closePath();
               } else {
-                const corners = [
-                  { x: key.x - fineTune.offsetX, y: key.y - fineTune.offsetY },
-                  { x: key.x + key.w - fineTune.offsetX, y: key.y - fineTune.offsetY },
-                  { x: key.x + key.w - fineTune.offsetX, y: key.y + key.h - fineTune.offsetY },
-                  { x: key.x - fineTune.offsetX, y: key.y + key.h - fineTune.offsetY },
-                ].map(projectPt);
+                const rawCorners = getRotatedKeyCorners(key, layoutScale).map((pt) =>
+                  projectPt({ x: pt.x - fineTune.offsetX, y: pt.y - fineTune.offsetY })
+                );
 
                 ctx.beginPath();
-                ctx.moveTo(corners[0].x * w, corners[0].y * h);
-                ctx.lineTo(corners[1].x * w, corners[1].y * h);
-                ctx.lineTo(corners[2].x * w, corners[2].y * h);
-                ctx.lineTo(corners[3].x * w, corners[3].y * h);
+                ctx.moveTo(rawCorners[0].x * w, rawCorners[0].y * h);
+                ctx.lineTo(rawCorners[1].x * w, rawCorners[1].y * h);
+                ctx.lineTo(rawCorners[2].x * w, rawCorners[2].y * h);
+                ctx.lineTo(rawCorners[3].x * w, rawCorners[3].y * h);
                 ctx.closePath();
               }
 
@@ -242,6 +267,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
     calibTab,
     guidedSequence,
     guidedStep,
+    layoutScale,
   ]);
 
   // Guided Press-to-Calibrate keyboard capture
