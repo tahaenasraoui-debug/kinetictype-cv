@@ -5,9 +5,9 @@
 
 **Live App:** [https://tahaenasraoui-debug.github.io/kinetictype-cv/](https://tahaenasraoui-debug.github.io/kinetictype-cv/)
 
-Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`@mediapipe/tasks-vision`) with keystroke timing to catch wrong-finger reaches, opposite-hand Shift errors, fingertip travel distance, and home-row drift, and generate targeted drills.
+Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`@mediapipe/tasks-vision`), **53 built-in standard, regional, script, and split keyboard layouts**, **60 languages** with RTL and OS IME support, and an interactive **Layout studio** (Visual editor, VIA / Vial `.vil` / ZMK `.keymap` importer, and keyboard scanner).
 
-![KineticType CV Live Demo Arena](docs/arena-demo.png)
+![KineticType CV Interactive Feature Tour](docs/demo.gif)
 
 ## Key Features
 
@@ -36,10 +36,24 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
 
 ## Screenshots
 
+### Typing Arena & Simulated Hands
+![KineticType CV Typing Arena and Simulated Hands](docs/arena-demo.png)
+
+### 60 Languages & Auto-Matched Regional Layouts (Arabic RTL + Arabic 101)
+![KineticType CV Arabic RTL and Arabic 101 Layout](docs/arabic-rtl.png)
+
+### Ergonomic Split Keyboards & Visual Layout Studio
+![KineticType CV Corne 42 Split Keyboard](docs/split-corne.png)
+
+![KineticType CV Visual Layout Studio](docs/layout-studio.png)
+
+### VIA / Vial / ZMK Importer
+![KineticType CV VIA Vial ZMK Importer](docs/layout-import.png)
+
 ### Projective Calibration Studio
 ![KineticType CV Calibration Studio](docs/calibration-studio.png)
 
-### Post-Run 10-Finger Matrix & Mistake Skeleton Replay
+### Post-Run Diagnostics & Mistake Trajectory Replay
 ![KineticType CV Analytics and Mistake Replay](docs/analytics-replay.png)
 
 ## Tech Stack
@@ -57,7 +71,7 @@ kinetictype-cv/
 ├── index.html
 ├── package.json
 ├── vite.config.ts
-├── docs/                          # README screenshots
+├── docs/                          # README animated demo GIF & screenshots
 ├── public/
 │   ├── favicon.svg
 │   ├── manifest.webmanifest       # PWA manifest
@@ -133,6 +147,12 @@ npm run build
 2. Open **Calibrate** (`Ctrl/Cmd + Shift + C`) and select your camera device, physical geometry preset, and Mirror / 180° / Swap L-R orientation if needed.
 3. Either drag the 4 corner pins onto the outer edges of your 5-row typing block (or click **Auto-detect corners**), **or** switch to **Guided 6-key setup** and press the 6 highlighted keys directly.
 4. Confirm the highlighted **F** and **J** wireframe boxes align with your physical homing keys, then click **Save calibration**.
+
+### Custom & Split Layouts Guide
+
+1. Choose from **53 built-in layouts** in the header selector (**Standard**, **European**, **RTL scripts**, **Cyrillic, Greek & Caucasus**, **Asian & Indic**, and **Split & ortho** such as Corne 42, Sofle 58, ErgoDox 76, and Planck 48).
+2. Switch **Word language** among all **60 supported languages**; the matching regional or script layout auto-selects when needed (while keeping explicit ergonomic choices like Dvorak or Corne 42 on compatible scripts).
+3. Click the **Edit keyboard layouts** icon beside the layout selector to open **Layout studio**, where you can drag-and-drop edit keys on a `0.25u` grid, paste or upload **VIA JSON / Vial `.vil` / ZMK `.keymap` + `info.json` / KLE JSON** files, or scan a keyboard from a photo, camera frame, or live fingertip taps.
 
 ## Keyboard Shortcuts
 
