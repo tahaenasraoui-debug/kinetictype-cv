@@ -1,4 +1,5 @@
 import type {
+  BuiltInKeyboardLayoutId,
   CustomKeyboardLayout,
   FingerId,
   KeyDef,
@@ -7,6 +8,11 @@ import type {
   LayoutScale,
 } from '../types';
 import { SPLIT_PRESET_LAYOUTS, type SplitPresetId, normalizeCustomKeys } from './customLayouts';
+import {
+  ALL_REGIONAL_LAYOUT_IDS,
+  buildRegionalKeyboardKeys,
+  getRegionalLayoutLabel,
+} from './regionalLayouts';
 
 export interface LayoutMeta {
   id: KeyboardLayoutId;
@@ -16,6 +22,7 @@ export interface LayoutMeta {
 export const BUILT_IN_STANDARD_LAYOUTS: readonly LayoutMeta[] = [
   { id: 'QWERTY_ANSI', label: 'QWERTY (ANSI)' },
   { id: 'QWERTY_ISO', label: 'QWERTY (ISO)' },
+  { id: 'QWERTY_INTL', label: 'QWERTY (International)' },
   { id: 'AZERTY_FR', label: 'AZERTY (FR/MA)' },
   { id: 'QWERTZ_DE', label: 'QWERTZ (DE)' },
   { id: 'COLEMAK', label: 'Colemak' },
@@ -28,6 +35,23 @@ export const BUILT_IN_SPLIT_LAYOUTS: readonly LayoutMeta[] = [
   { id: 'SPLIT_ERGODOX_76', label: 'ErgoDox 76 (split)' },
   { id: 'ORTHO_PLANCK_48', label: 'Planck 48 (ortho)' },
 ];
+
+export const ALL_BUILT_IN_LAYOUT_IDS: readonly BuiltInKeyboardLayoutId[] = Array.from(
+  new Set<BuiltInKeyboardLayoutId>([
+    'QWERTY_ANSI',
+    'QWERTY_ISO',
+    'QWERTY_INTL',
+    'AZERTY_FR',
+    'QWERTZ_DE',
+    'COLEMAK',
+    'DVORAK',
+    ...ALL_REGIONAL_LAYOUT_IDS,
+    'SPLIT_CORNE_42',
+    'SPLIT_SOFLE_58',
+    'SPLIT_ERGODOX_76',
+    'ORTHO_PLANCK_48',
+  ])
+);
 
 export const FINGER_COLORS: Record<FingerId, { hex: string }> = {
   'L-Pinky': { hex: '#d96b78' },
@@ -218,6 +242,16 @@ export function getKeyboardLayoutData(
       scale: normalized.scale,
       isSplit: custom.isSplit,
       name: custom.name,
+    };
+  }
+
+  const regionalKeys = buildRegionalKeyboardKeys(layout, geometry, buildRow4);
+  if (regionalKeys) {
+    return {
+      keys: regionalKeys,
+      scale: { cols: 15, rows: 5 },
+      isSplit: false,
+      name: getRegionalLayoutLabel(layout as BuiltInKeyboardLayoutId) ?? layout,
     };
   }
 
@@ -593,12 +627,78 @@ function buildStandardNonDvorakKeys(
   return [...row0, ...row1, ...row2, ...row3, ...buildRow4(geometry)];
 }
 
-export function findKeyForChar(keys: KeyDef[], char: string): KeyDef {
+const HANGUL_COMPAT_INITIALS = [
+  'ㄱ',
+  'ㄲ',
+  'ㄴ',
+  'ㄷ',
+  'ㄸ',
+  'ㄹ',
+  'ㅁ',
+  'ㅂ',
+  'ㅃ',
+  'ㅅ',
+  'ㅆ',
+  'ㅇ',
+  'ㅈ',
+  'ㅉ',
+  'ㅊ',
+  'ㅋ',
+  'ㅌ',
+  'ㅍ',
+  'ㅎ',
+] as const;
+
+export function findExactKeyMatchForChar(keys: KeyDef[], char: string): KeyDef | undefined {
   const direct = keys.find((item) => item.chars.includes(char));
   if (direct) return direct;
+
   const lower = char.toLowerCase();
-  const fallback = keys.find((item) => item.chars.includes(lower));
-  return fallback ?? keys.find((item) => item.code === 'Space') ?? keys[0];
+  const caseFold = keys.find((item) => item.chars.includes(lower));
+  if (caseFold) return caseFold;
+
+  // Hangul syllable -> leading Jamo keycap match (Korean 2-Set)
+  const cp = char.charCodeAt(0);
+  if (cp >= 0xac00 && cp <= 0xd7a3) {
+    const initialJamo = HANGUL_COMPAT_INITIALS[Math.floor((cp - 0xac00) / 588)];
+    if (initialJamo) {
+      const jamoKey = keys.find((item) => item.chars.includes(initialJamo));
+      if (jamoKey) return jamoKey;
+    }
+  }
+
+  // Strip combining marks (Latin accents, Hebrew/Yiddish nikud, Arabic harakat, Japanese dakuten)
+  const stripped = char
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u3099-\u309a]/g, '');
+  if (stripped && stripped !== char) {
+    const baseChar = stripped[0];
+    const baseLower = baseChar.toLowerCase();
+    const baseKey = keys.find(
+      (item) => item.chars.includes(baseChar) || item.chars.includes(baseLower)
+    );
+    if (baseKey) return baseKey;
+  }
+
+  return undefined;
+}
+
+export function findKeyForChar(keys: KeyDef[], char: string): KeyDef {
+  const matched = findExactKeyMatchForChar(keys, char);
+  return matched ?? keys.find((item) => item.code === 'Space') ?? keys[0];
+}
+
+export function computeLayoutCoverageForLanguage(keys: KeyDef[], words: readonly string[]): number {
+  let total = 0;
+  let matched = 0;
+  for (const word of words) {
+    for (const ch of word) {
+      if (!/\S/.test(ch)) continue;
+      total += 1;
+      if (findExactKeyMatchForChar(keys, ch)) matched += 1;
+    }
+  }
+  return total === 0 ? 1 : matched / total;
 }
 
 export function findKeyByCode(keys: KeyDef[], code: string): KeyDef | undefined {

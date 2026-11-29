@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Download, Settings2, SlidersHorizontal, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { AudioMode, CustomKeyboardLayout, KeyboardLayoutId, UserProfile } from '../types';
 import { BUILT_IN_SPLIT_LAYOUTS, BUILT_IN_STANDARD_LAYOUTS } from '../utils/qwertyLayout';
+import { REGIONAL_LAYOUT_GROUPS } from '../utils/regionalLayouts';
 
 function formatHours(seconds: number): string {
   return `${(seconds / 3600).toFixed(2)} h`;
@@ -69,6 +70,34 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <optgroup label="Standard">
                 {BUILT_IN_STANDARD_LAYOUTS.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="European">
+                {REGIONAL_LAYOUT_GROUPS.european.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="RTL scripts">
+                {REGIONAL_LAYOUT_GROUPS.rtl.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Cyrillic, Greek & Caucasus">
+                {REGIONAL_LAYOUT_GROUPS.cyrillicGreek.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#14171c]">
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Asian & Indic">
+                {REGIONAL_LAYOUT_GROUPS.asianIndic.map((l) => (
                   <option key={l.id} value={l.id} className="bg-[#14171c]">
                     {l.label}
                   </option>

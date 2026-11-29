@@ -17,8 +17,8 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
   - Uses Direct Linear Transformation (DLT) solved via Gaussian elimination with partial pivoting (plus 6-point least-squares normal equations) to map webcam coordinates onto normalized 2D keyboard space $[0, 1] \times [0, 1]$ without OpenCV WASM.
   - **4-Corner Drag & Auto-Detect:** One-click Sobel edge-gradient corner detection, draggable outer-corner pins, live $H^{-1}$ wireframe with highlighted `F`/`J` homing boxes, signed hover parallax compensation, and camera latency offset tuning.
   - **Guided 6-Key Press-to-Calibrate:** Press 6 physical keys (`1`, `=`, `Z`, `/`, `F`, `J` in your active layout) to solve an overdetermined homography straight from actual fingertip contact coordinates.
-- **Standard, Split & Custom Keyboard Studio:**
-  - Switch per-profile between **QWERTY (ANSI)**, **QWERTY (ISO)**, **AZERTY (FR/MA)**, **QWERTZ (DE)**, **Colemak**, and **Dvorak**, plus 4 built-in ergonomic split/ortho presets (**Corne 42**, **Sofle 58**, **ErgoDox 76**, **Planck 48**).
+- **53 Built-In Standard, Regional, Script & Split Keyboards + Custom Studio:**
+  - Switch per-profile across **53 built-in layouts** spanning **Standard** (QWERTY ANSI/ISO/Intl, AZERTY, QWERTZ, Colemak, Dvorak), **European** (Spanish, Portuguese, Italian, Nordic, Turkish Q, Polish, Czech, Hungarian, etc.), **RTL Scripts** (Arabic 101, Hebrew, Persian, Urdu, Yiddish), **Cyrillic / Greek / Caucasus**, **Asian & Indic** (JIS Kana, Korean 2-Set, Bopomofo, Thai Kedmanee, Hindi/Bengali/Gujarati/Kannada/Tamil/Telugu InScript), and **Split & Ortho** (**Corne 42**, **Sofle 58**, **ErgoDox 76**, **Planck 48**), with smart auto-matching when switching languages.
   - Match your bottom row with **Full / TKL**, **60% / 65%**, or **Mac Laptop** geometry presets.
   - Open **Layout studio** to drag-and-drop edit custom keymaps, import **VIA / Vial (`.vil`) / ZMK (`.keymap` + `info.json`) / KLE JSON** layouts, or scan your physical keyboard from a camera frame, uploaded photo, or live fingertip taps.
 - **60 Languages & Adaptive Word Drills:**
@@ -95,7 +95,8 @@ kinetictype-cv/
         ├── keyboardScanner.ts     # Photo/frame perspective rectify & keycap detector
         ├── languageWords.ts       # Offline word banks for all 60 APITube languages
         ├── layoutImporters.ts     # VIA, Vial .vil, ZMK .keymap & KLE JSON parsers
-        ├── qwertyLayout.ts        # Standard, split & custom layout resolution
+        ├── qwertyLayout.ts        # Standard, regional, split & custom layout resolution
+        ├── regionalLayouts.ts     # 43 international & script physical layouts
         ├── sensorFusion.ts        # Ring-buffer interpolation, z-plunge & ulnar angle
         ├── sessionAnalytics.ts    # Pure analytics engine & exponential decay
         └── storage.ts             # Multi-profile & custom layout persistence

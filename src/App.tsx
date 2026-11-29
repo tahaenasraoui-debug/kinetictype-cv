@@ -27,8 +27,13 @@ import type {
   SessionSummary,
 } from './types';
 import { computeHomography } from './utils/homography';
-import { APITUBE_LANGUAGES } from './utils/languageWords';
-import { getHomeRowCenters, getKeyboardLayoutData } from './utils/qwertyLayout';
+import { APITUBE_LANGUAGES, getWordsForLanguage } from './utils/languageWords';
+import {
+  computeLayoutCoverageForLanguage,
+  getHomeRowCenters,
+  getKeyboardLayoutData,
+} from './utils/qwertyLayout';
+import { LANGUAGE_DEFAULT_LAYOUT } from './utils/regionalLayouts';
 import {
   type PersistedAppState,
   createDefaultProfile,
@@ -362,7 +367,50 @@ export function App() {
       ...persisted.drillOptions,
       language,
     };
-    setPersisted((prev) => ({ ...prev, drillOptions: nextOpts }));
+
+    const isCustomUserLayout = (persisted.customLayouts ?? []).some(
+      (c) => c.id === activeUser.layout
+    );
+    const prevDefaultLayout = LANGUAGE_DEFAULT_LAYOUT[persisted.drillOptions.language ?? 'en'];
+    const defaultForLang = LANGUAGE_DEFAULT_LAYOUT[language];
+    let nextLayoutId: KeyboardLayoutId | null = null;
+
+    if (!isCustomUserLayout && activeUser.layout !== defaultForLang) {
+      const langWords = getWordsForLanguage(language);
+      const coverage = computeLayoutCoverageForLanguage(keys, langWords);
+      const isSplitOrOrtho =
+        activeUser.layout.startsWith('SPLIT_') || activeUser.layout.startsWith('ORTHO_');
+      const needsLogographicBoard =
+        (language === 'zh' && activeUser.layout !== 'CHINESE_BOPOMOFO') ||
+        (language === 'ja' && activeUser.layout !== 'JAPANESE_JIS');
+      const threshold = isSplitOrOrtho ? 0.5 : 0.99;
+
+      if (
+        activeUser.layout === prevDefaultLayout ||
+        coverage < threshold ||
+        needsLogographicBoard
+      ) {
+        nextLayoutId = defaultForLang;
+      }
+    }
+
+    setPersisted((prev) => ({
+      ...prev,
+      drillOptions: nextOpts,
+      users: nextLayoutId
+        ? prev.users.map((u) => (u.id === prev.activeUserId ? { ...u, layout: nextLayoutId } : u))
+        : prev.users,
+    }));
+
+    if (nextLayoutId) {
+      const nextName = getKeyboardLayoutData(
+        nextLayoutId,
+        activeUser.geometryPreset,
+        persisted.customLayouts ?? []
+      ).name;
+      showToast('success', `Switched layout to ${nextName}`);
+    }
+
     resetTest(undefined, nextOpts);
   };
 

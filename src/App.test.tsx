@@ -140,18 +140,25 @@ describe('KineticType CV App integration', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    // Switch word language to Arabic and verify RTL direction on prompt viewport
+    // Switch word language to Arabic -> auto-switches keyboard layout to ARABIC_101 & RTL
     const langSelect = screen.getByLabelText('Word language') as HTMLSelectElement;
+    const layoutSelect = screen.getByLabelText('Keyboard Layout') as HTMLSelectElement;
     expect(langSelect.options).toHaveLength(60);
     await user.selectOptions(langSelect, 'ar');
     expect(langSelect.value).toBe('ar');
+    expect(layoutSelect.value).toBe('ARABIC_101');
     expect(document.querySelector('[dir="rtl"]')).toBeInTheDocument();
 
+    // Switch to French -> auto-switches to AZERTY_FR in LTR
     await user.selectOptions(langSelect, 'fr');
     expect(document.querySelector('[dir="ltr"]')).toBeInTheDocument();
+    expect(layoutSelect.value).toBe('AZERTY_FR');
+
+    // Switch back to English -> auto-switches back to QWERTY_ANSI
+    await user.selectOptions(langSelect, 'en');
+    expect(layoutSelect.value).toBe('QWERTY_ANSI');
 
     // Switch built-in layout to Corne 42 split
-    const layoutSelect = screen.getByLabelText('Keyboard Layout') as HTMLSelectElement;
     await user.selectOptions(layoutSelect, 'SPLIT_CORNE_42');
     expect(layoutSelect.value).toBe('SPLIT_CORNE_42');
 

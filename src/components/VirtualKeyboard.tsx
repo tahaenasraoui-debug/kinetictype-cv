@@ -113,7 +113,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
                 fill={isTarget ? '#eef1f5' : '#cbd5e1'}
                 fontSize="11"
                 fontWeight={isTarget ? '600' : '500'}
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
               >
                 {key.label}
               </text>
@@ -150,7 +150,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
                 y={y + 15}
                 fill="#7f8a99"
                 fontSize="10"
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
               >
                 {key.shiftLabel}
               </text>
@@ -162,7 +162,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
               fill={isTarget ? '#eef1f5' : '#cbd5e1'}
               fontSize={key.label.length > 3 ? '10' : key.label.length > 2 ? '11' : '13'}
               fontWeight={isTarget ? '600' : '500'}
-              fontFamily="JetBrains Mono, monospace"
+              fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
             >
               {key.label}
             </text>

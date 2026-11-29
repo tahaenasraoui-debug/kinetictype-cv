@@ -1,5 +1,4 @@
 import type {
-  BuiltInKeyboardLayoutId,
   CalibrationFineTune,
   CalibrationQuad,
   CameraOrientation,
@@ -13,6 +12,7 @@ import type {
 import { MAX_SESSIONS_PER_USER } from './constants';
 import { validateCustomLayout } from './customLayouts';
 import { isValidLanguageCode } from './languageWords';
+import { ALL_BUILT_IN_LAYOUT_IDS } from './qwertyLayout';
 
 const STORAGE_KEY = 'kinetictype_cv_state_v2';
 
@@ -52,18 +52,7 @@ export const DEFAULT_DRILL_OPTIONS: DrillOptions = {
   language: 'en',
 };
 
-const VALID_LAYOUTS = new Set<string>([
-  'QWERTY_ANSI',
-  'QWERTY_ISO',
-  'AZERTY_FR',
-  'QWERTZ_DE',
-  'COLEMAK',
-  'DVORAK',
-  'SPLIT_CORNE_42',
-  'SPLIT_SOFLE_58',
-  'SPLIT_ERGODOX_76',
-  'ORTHO_PLANCK_48',
-] satisfies BuiltInKeyboardLayoutId[]);
+const VALID_LAYOUTS = new Set<string>(ALL_BUILT_IN_LAYOUT_IDS);
 
 const VALID_GEOMETRIES = new Set<KeyboardGeometryPreset>([
   'STANDARD_ANSI',
