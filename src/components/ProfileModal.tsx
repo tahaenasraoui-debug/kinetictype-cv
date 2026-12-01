@@ -63,7 +63,7 @@ const ProfileModalBody: React.FC<Omit<ProfileModalProps, 'isOpen'>> = ({
             <input
               type="text"
               autoFocus
-              placeholder="Desk mechanical 65% — work setup"
+              placeholder="Desk mechanical 65% (work setup)"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               className="field flex-1"

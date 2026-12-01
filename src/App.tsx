@@ -422,9 +422,13 @@ export function App() {
   const isCodeMode = mode === 'code_ts' || mode === 'code_py';
   const isWordMode = !isCodeMode && mode !== 'custom';
   const activeLanguage = persisted.drillOptions.language ?? 'en';
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       <HeaderBar
         isZenActive={isZenActive}
         users={persisted.users}
@@ -453,7 +457,9 @@ export function App() {
           <div className="max-w-[960px] mx-auto flex flex-wrap items-center justify-between gap-4">
             {trackerStatus === 'loading' ? (
               <p className="text-sm text-mute flex items-center gap-2 max-w-[65ch]">
-                <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
+                <Loader2
+                  className={`w-4 h-4 ${prefersReducedMotion ? '' : 'animate-spin'} text-accent shrink-0`}
+                />
                 <span>Loading hand-tracking model</span>
               </p>
             ) : trackerError ? (
@@ -510,7 +516,7 @@ export function App() {
       <main className="flex-1 max-w-[960px] w-full mx-auto px-6 py-6 flex flex-col gap-8">
         {/* Mode & session controls grouped by whitespace */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-4 transition-opacity duration-200 ${
+          className={`flex flex-wrap items-center justify-between gap-4 kt-zen-fade ${
             isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
           }`}
         >
@@ -684,7 +690,7 @@ export function App() {
             />
 
             <div
-              className={`transition-opacity duration-200 ${
+              className={`kt-zen-fade ${
                 isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
               }`}
             >

@@ -45,7 +45,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   return (
     <header
-      className={`border-b border-hairline bg-surface sticky top-0 z-30 transition-opacity duration-200 ${
+      className={`border-b border-hairline bg-surface sticky top-0 z-30 kt-zen-fade ${
         isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
       }`}
     >

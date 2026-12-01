@@ -78,8 +78,8 @@ const KEYCODE_TABLE: Record<string, ResolvedKey> = {
   PG_DN: { code: 'PageDown', label: 'PgDn', chars: [] },
   TRNS: { code: 'FnTrans', label: '▽', chars: [], isTransparent: true },
   TRANS: { code: 'FnTrans', label: '▽', chars: [], isTransparent: true },
-  NO: { code: 'FnNone', label: '—', chars: [], isNone: true },
-  NONE: { code: 'FnNone', label: '—', chars: [], isNone: true },
+  NO: { code: 'FnNone', label: '-', chars: [], isNone: true },
+  NONE: { code: 'FnNone', label: '-', chars: [], isNone: true },
   GESC: { code: 'Escape', label: 'Esc', chars: [] },
   QK_GESC: { code: 'Escape', label: 'Esc', chars: [] },
   QK_BOOT: { code: 'FnBoot', label: 'Boot', chars: [] },
@@ -1245,7 +1245,7 @@ export function importKeyboardLayout(
             }));
             const splitInfo = detectSplitGapCenter(infoKeys);
             warnings.push(
-              'info.json defines physical key positions only — bind key letters in the Visual editor or pair with a ZMK .keymap.'
+              'info.json defines physical key positions only; bind key letters in the Visual editor or pair with a ZMK .keymap.'
             );
             return {
               ok: true,

@@ -18,7 +18,7 @@ interface RegionalSpec {
   id: BuiltInKeyboardLayoutId;
   label: string;
   isIso?: boolean;
-  row0: readonly KeySpec[]; // 13 keys (Backquote, Digit1..0, Minus, Equal) — Backspace added automatically
+  row0: readonly KeySpec[]; // 13 keys (Backquote, Digit1..0, Minus, Equal); Backspace added automatically
   row1: readonly KeySpec[]; // 12 keys (Tab added) or 13 keys if !isIso (+Backslash)
   row2: readonly KeySpec[]; // 11 keys (CapsLock added) or 12 keys if isIso (+Backslash hash key)
   row3: readonly KeySpec[]; // 10 keys (ANSI) or 11 keys (ISO incl. IntlBackslash at index 0)
@@ -1231,7 +1231,7 @@ const REGIONAL_SPECS: readonly RegionalSpec[] = [
       ['ր', '8', ['ր', 'Ր']],
       ['չ', '9', ['չ', 'Չ']],
       ['ճ', '0', ['ճ', 'Ճ']],
-      ['-', '—'],
+      ['-', '\u2014'],
       ['ժ', 'Ժ'],
     ],
     row1: ['ք', 'ո', 'ե', 'ռ', 'տ', 'ը', 'ւ', 'ի', 'օ', 'պ', 'խ', 'ծ', ['շ', 'Շ']],

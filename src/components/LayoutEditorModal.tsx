@@ -1309,7 +1309,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                 disabled={isFetchingUrl || !importUrl.trim()}
                 className="btn-secondary px-4"
               >
-                {isFetchingUrl && <Loader2 className="w-4 h-4 animate-spin" />}
+                {isFetchingUrl && <Loader2 className="w-4 h-4 motion-reduce:animate-none" />}
                 <span>{isFetchingUrl ? 'Fetching…' : 'Fetch'}</span>
               </button>
             </form>
@@ -1350,7 +1350,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   void handleLoadFiles(e.dataTransfer.files);
                 }
               }}
-              className={`rounded-lg border transition-colors ${
+              className={`rounded-lg border kt-drop-border ${
                 isDraggingFile ? 'border-accent' : 'border-transparent'
               }`}
             >

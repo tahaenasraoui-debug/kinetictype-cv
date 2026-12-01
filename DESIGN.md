@@ -4,8 +4,8 @@ name: KineticType-CV-Design-System
 description: >
   A Raycast-inspired dark command-palette design system for a real-time
   computer-vision touch-typing coach. Sits on an obsidian 4-step surface ladder
-  (#07080a -> #0d0d0f -> #141517 -> #1a1b1e) with hairline 1px borders, Inter
-  typography using the ss03 stylistic set, JetBrains Mono for keycaps and typing
+  (#07080a -> #0d0d0f -> #141517 -> #1a1b1e) with hairline 1px borders, IBM Plex Sans
+  typography using clean tabular figures, JetBrains Mono for keycaps and typing
   prompts, one crisp white primary CTA per view, and a single biomechanical
   emerald accent (#59d499).
 colors:
@@ -33,19 +33,19 @@ colors:
   keycap-stroke: "#282b2e"
 typography:
   metric-display:
-    fontFamily: Inter
+    fontFamily: IBM Plex Sans
     fontSize: 30px
     fontWeight: 600
     lineHeight: 1.0
     fontFeature: '"calt", "kern", "liga", "ss03", "tnum"'
   heading-md:
-    fontFamily: Inter
+    fontFamily: IBM Plex Sans
     fontSize: 18px
     fontWeight: 600
     lineHeight: 1.25
     fontFeature: '"calt", "kern", "liga", "ss03"'
   body-md:
-    fontFamily: Inter
+    fontFamily: IBM Plex Sans
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.5

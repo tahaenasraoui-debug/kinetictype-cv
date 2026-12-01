@@ -156,7 +156,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         >
           <div
             ref={trackRef}
-            className={`select-none transition-transform duration-180 ease-[cubic-bezier(0.2,0,0,1)] ${
+            className={`select-none kt-arena-track ${
               isCodeOrCustom
                 ? 'font-mono text-lg leading-[1.6] whitespace-pre-wrap'
                 : isNonLatin

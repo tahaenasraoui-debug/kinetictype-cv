@@ -78,7 +78,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold text-ink">
-            Run summary — {summary.totalKeystrokes} keystrokes in {summary.durationSec}s
+            Run summary: {summary.totalKeystrokes} keystrokes in {summary.durationSec}s
           </h1>
           <p className="text-sm text-mute max-w-[65ch] tabular-nums">
             {trackingSource} · {summary.errorKeystrokes}{' '}
@@ -534,7 +534,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                     </td>
                     <td className="py-3 px-3 text-right text-ink">{st.strikes}</td>
                     <td className="py-3 px-3 text-right text-mute">
-                      {avgMs > 0 ? `${avgMs} ms` : '—'}
+                      {avgMs > 0 ? `${avgMs} ms` : '-'}
                     </td>
                     <td className="py-3 px-3 text-right">
                       {lowScore ? (
