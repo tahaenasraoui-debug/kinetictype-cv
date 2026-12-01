@@ -9,6 +9,14 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
 
 ![KineticType CV Interactive Feature Tour](docs/demo.gif)
 
+### Responsive Verification Previews
+
+![KineticType CV Desktop & Mobile Preview](docs/assets/demo.gif)
+
+| Desktop (1440×900) | Mobile (390×844) |
+| :---: | :---: |
+| ![Desktop](docs/assets/desktop.png) | ![Mobile](docs/assets/mobile.png) |
+
 ## Key Features
 
 - **Zero-Hardware Interactive CV Demo Mode:** Try the full 10-finger computer vision pipeline immediately in any browser without a webcam via a simulated 21-landmark 60 FPS hand engine that responds to real keystrokes, draws motion trails, and demonstrates wrong-finger coaching & skeleton replays.

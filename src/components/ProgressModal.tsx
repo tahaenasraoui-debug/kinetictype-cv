@@ -65,7 +65,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 id="progress-modal-title" className="text-lg font-semibold text-ink">
-              Session history — {user.name}
+              Session history: {user.name}
             </h2>
             <p className="text-sm text-mute tabular-nums">
               {user.sessions.length} runs ({recentVision.length} with tracking) · Best{' '}
