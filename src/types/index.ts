@@ -300,6 +300,8 @@ export interface UserProfile {
 
 export type CustomLayoutSource = 'preset' | 'editor' | 'via' | 'vial' | 'zmk' | 'kle' | 'scan';
 
+export type LayoutEditorTab = 'visual' | 'import' | 'scan';
+
 export interface CustomKeyDef {
   id: string;
   code: string;

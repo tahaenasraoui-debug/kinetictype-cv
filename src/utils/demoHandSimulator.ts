@@ -7,6 +7,7 @@ import type {
   Point3D,
 } from '../types';
 import { applyHomography, computeHomography, invertHomography } from './homography';
+import { ALL_FINGERS } from './qwertyLayout';
 
 const ADJACENT_WRONG_FINGER: Partial<Record<FingerId, FingerId>> = {
   'L-Middle': 'L-Index',
@@ -31,68 +32,17 @@ export class DemoHandSimulator {
   private strikeCount = 0;
 
   constructor(homeCenters: Record<FingerId, Point2D>) {
-    this.fingers = {
-      'L-Pinky': {
-        pos: { ...homeCenters['L-Pinky'] },
-        z: -0.02,
-        target: { ...homeCenters['L-Pinky'] },
-        targetHoldUntil: 0,
-      },
-      'L-Ring': {
-        pos: { ...homeCenters['L-Ring'] },
-        z: -0.02,
-        target: { ...homeCenters['L-Ring'] },
-        targetHoldUntil: 0,
-      },
-      'L-Middle': {
-        pos: { ...homeCenters['L-Middle'] },
-        z: -0.02,
-        target: { ...homeCenters['L-Middle'] },
-        targetHoldUntil: 0,
-      },
-      'L-Index': {
-        pos: { ...homeCenters['L-Index'] },
-        z: -0.02,
-        target: { ...homeCenters['L-Index'] },
-        targetHoldUntil: 0,
-      },
-      'L-Thumb': {
-        pos: { ...homeCenters['L-Thumb'] },
-        z: -0.02,
-        target: { ...homeCenters['L-Thumb'] },
-        targetHoldUntil: 0,
-      },
-      'R-Thumb': {
-        pos: { ...homeCenters['R-Thumb'] },
-        z: -0.02,
-        target: { ...homeCenters['R-Thumb'] },
-        targetHoldUntil: 0,
-      },
-      'R-Index': {
-        pos: { ...homeCenters['R-Index'] },
-        z: -0.02,
-        target: { ...homeCenters['R-Index'] },
-        targetHoldUntil: 0,
-      },
-      'R-Middle': {
-        pos: { ...homeCenters['R-Middle'] },
-        z: -0.02,
-        target: { ...homeCenters['R-Middle'] },
-        targetHoldUntil: 0,
-      },
-      'R-Ring': {
-        pos: { ...homeCenters['R-Ring'] },
-        z: -0.02,
-        target: { ...homeCenters['R-Ring'] },
-        targetHoldUntil: 0,
-      },
-      'R-Pinky': {
-        pos: { ...homeCenters['R-Pinky'] },
-        z: -0.02,
-        target: { ...homeCenters['R-Pinky'] },
-        targetHoldUntil: 0,
-      },
-    };
+    this.fingers = Object.fromEntries(
+      ALL_FINGERS.map((f) => [
+        f,
+        {
+          pos: { ...homeCenters[f] },
+          z: -0.02,
+          target: { ...homeCenters[f] },
+          targetHoldUntil: 0,
+        },
+      ])
+    ) as Record<FingerId, FingerKinematics>;
   }
 
   /**
@@ -121,7 +71,7 @@ export class DemoHandSimulator {
     const ky = keyDef.isIsoEnter ? keyDef.y + keyDef.h * 0.35 : keyDef.y + keyDef.h / 2;
 
     // Release previous fingers back toward home row so consecutive strikes stay unambiguous
-    (Object.keys(this.fingers) as FingerId[]).forEach((fId) => {
+    ALL_FINGERS.forEach((fId) => {
       if (fId !== chosenFinger) {
         this.fingers[fId].targetHoldUntil = 0;
         this.fingers[fId].target = { ...homeCenters[fId] };
@@ -148,7 +98,7 @@ export class DemoHandSimulator {
     quad: CalibrationQuad
   ): HandLandmarkFrame {
     const t = now * 0.0025;
-    (Object.keys(this.fingers) as FingerId[]).forEach((fId, idx) => {
+    ALL_FINGERS.forEach((fId, idx) => {
       const fk = this.fingers[fId];
       if (now > fk.targetHoldUntil) {
         const home = homeCenters[fId];
@@ -172,56 +122,53 @@ export class DemoHandSimulator {
       return { x: mapped.x, y: mapped.y, z };
     };
 
-    const buildHand = (side: 'Left' | 'Right'): Point3D[] => {
-      const pinky = this.fingers[side === 'Left' ? 'L-Pinky' : 'R-Pinky'];
-      const ring = this.fingers[side === 'Left' ? 'L-Ring' : 'R-Ring'];
-      const middle = this.fingers[side === 'Left' ? 'L-Middle' : 'R-Middle'];
-      const index = this.fingers[side === 'Left' ? 'L-Index' : 'R-Index'];
-      const thumb = this.fingers[side === 'Left' ? 'L-Thumb' : 'R-Thumb'];
+    const lerpPt = (a: Point2D, b: Point2D, alpha: number, z: number): Point3D =>
+      toCamera(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, z);
 
+    const fingerChain = (
+      base: Point2D,
+      fk: FingerKinematics,
+      baseZ: number,
+      midA = 0.4,
+      midB = 0.75
+    ): Point3D[] => [
+      toCamera(base.x, base.y, baseZ),
+      lerpPt(base, fk.pos, midA, fk.z * 0.4),
+      lerpPt(base, fk.pos, midB, fk.z * 0.75),
+      toCamera(fk.pos.x, fk.pos.y, fk.z),
+    ];
+
+    const buildHand = (side: 'Left' | 'Right'): Point3D[] => {
+      const pfx = side === 'Left' ? 'L' : 'R';
       const wristX =
         side === 'Left'
           ? (homeCenters['L-Middle'].x + homeCenters['L-Index'].x) * 0.5 - 0.01
           : (homeCenters['R-Middle'].x + homeCenters['R-Index'].x) * 0.5 + 0.01;
-      const wristY = 1.18;
-
-      const lerpPt = (a: Point2D, b: Point2D, alpha: number, z: number): Point3D =>
-        toCamera(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, z);
-
-      const wrist = { x: wristX, y: wristY };
       const thumbCmc = { x: wristX + (side === 'Left' ? 0.04 : -0.04), y: 1.08 };
-      const indexMcp = { x: homeCenters[side === 'Left' ? 'L-Index' : 'R-Index'].x, y: 0.87 };
-      const middleMcp = { x: homeCenters[side === 'Left' ? 'L-Middle' : 'R-Middle'].x, y: 0.86 };
-      const ringMcp = { x: homeCenters[side === 'Left' ? 'L-Ring' : 'R-Ring'].x, y: 0.88 };
-      const pinkyMcp = { x: homeCenters[side === 'Left' ? 'L-Pinky' : 'R-Pinky'].x, y: 0.91 };
 
       return [
-        toCamera(wrist.x, wrist.y, 0), // 0: wrist
-        // Thumb (1..4)
-        toCamera(thumbCmc.x, thumbCmc.y, -0.01),
-        lerpPt(thumbCmc, thumb.pos, 0.35, thumb.z * 0.4),
-        lerpPt(thumbCmc, thumb.pos, 0.72, thumb.z * 0.75),
-        toCamera(thumb.pos.x, thumb.pos.y, thumb.z),
-        // Index (5..8)
-        toCamera(indexMcp.x, indexMcp.y, -0.03),
-        lerpPt(indexMcp, index.pos, 0.4, index.z * 0.4),
-        lerpPt(indexMcp, index.pos, 0.75, index.z * 0.75),
-        toCamera(index.pos.x, index.pos.y, index.z),
-        // Middle (9..12)
-        toCamera(middleMcp.x, middleMcp.y, -0.035),
-        lerpPt(middleMcp, middle.pos, 0.4, middle.z * 0.4),
-        lerpPt(middleMcp, middle.pos, 0.75, middle.z * 0.75),
-        toCamera(middle.pos.x, middle.pos.y, middle.z),
-        // Ring (13..16)
-        toCamera(ringMcp.x, ringMcp.y, -0.03),
-        lerpPt(ringMcp, ring.pos, 0.4, ring.z * 0.4),
-        lerpPt(ringMcp, ring.pos, 0.75, ring.z * 0.75),
-        toCamera(ring.pos.x, ring.pos.y, ring.z),
-        // Pinky (17..20)
-        toCamera(pinkyMcp.x, pinkyMcp.y, -0.025),
-        lerpPt(pinkyMcp, pinky.pos, 0.4, pinky.z * 0.4),
-        lerpPt(pinkyMcp, pinky.pos, 0.75, pinky.z * 0.75),
-        toCamera(pinky.pos.x, pinky.pos.y, pinky.z),
+        toCamera(wristX, 1.18, 0),
+        ...fingerChain(thumbCmc, this.fingers[`${pfx}-Thumb`], -0.01, 0.35, 0.72),
+        ...fingerChain(
+          { x: homeCenters[`${pfx}-Index`].x, y: 0.87 },
+          this.fingers[`${pfx}-Index`],
+          -0.03
+        ),
+        ...fingerChain(
+          { x: homeCenters[`${pfx}-Middle`].x, y: 0.86 },
+          this.fingers[`${pfx}-Middle`],
+          -0.035
+        ),
+        ...fingerChain(
+          { x: homeCenters[`${pfx}-Ring`].x, y: 0.88 },
+          this.fingers[`${pfx}-Ring`],
+          -0.03
+        ),
+        ...fingerChain(
+          { x: homeCenters[`${pfx}-Pinky`].x, y: 0.91 },
+          this.fingers[`${pfx}-Pinky`],
+          -0.025
+        ),
       ];
     };
 

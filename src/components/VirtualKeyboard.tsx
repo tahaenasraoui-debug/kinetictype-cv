@@ -11,6 +11,7 @@ import type {
 import type { Matrix3x3 } from '../utils/homography';
 import { ALL_FINGERS, FINGER_COLORS } from '../utils/qwertyLayout';
 import { projectFingertips } from '../utils/sensorFusion';
+import { computeKeyboardSvgHeight } from '../utils/uiHelpers';
 
 const SVG_W = 900;
 
@@ -33,6 +34,12 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
       role="img"
       aria-label="Interactive biomechanical virtual keyboard"
     >
+      <defs>
+        <linearGradient id="kt-keycap" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#18191c" />
+          <stop offset="100%" stopColor="#101114" />
+        </linearGradient>
+      </defs>
       {keys.map((key, idx) => {
         const x = key.x * SVG_W + 2;
         const y = key.y * svgH + 2;
@@ -50,17 +57,17 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
         const isHoming = key.isHoming ?? (key.code === 'KeyF' || key.code === 'KeyJ');
         const reactKey = key.id ?? `${key.code}_${key.x}_${key.y}_${idx}`;
 
-        let fill = '#1c2026';
-        let stroke = '#313944';
-        let strokeWidth = 1.2;
+        let fill = 'url(#kt-keycap)';
+        let stroke = '#282b2e';
+        let strokeWidth = 1.1;
 
         if (isFlashed) {
-          fill = lastFlash!.isFingerCorrect ? '#0f2922' : '#2b1518';
-          stroke = lastFlash!.isFingerCorrect ? '#10b981' : '#ef4444';
+          fill = lastFlash!.isFingerCorrect ? '#0e261c' : '#2b1417';
+          stroke = lastFlash!.isFingerCorrect ? '#59d499' : '#ff6161';
           strokeWidth = 2;
         } else if (isTarget) {
-          fill = '#0f2922';
-          stroke = '#10b981';
+          fill = '#0e261c';
+          stroke = '#59d499';
           strokeWidth = 2.2;
         }
 
@@ -104,13 +111,13 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
                 height={2}
                 rx={1}
                 fill={fingerColor}
-                opacity={isTarget ? 0.95 : 0.55}
+                opacity={isTarget ? 0.95 : 0.6}
               />
               <text
                 x={(ux1 + ux2) / 2 + 4}
                 y={uy1 + (midY - uy1) / 2 + 4}
                 textAnchor="middle"
-                fill={isTarget ? '#eef1f5' : '#cbd5e1'}
+                fill={isTarget ? '#f4f4f6' : '#cdcdcd'}
                 fontSize="11"
                 fontWeight={isTarget ? '600' : '500'}
                 fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
@@ -135,6 +142,16 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
               stroke={stroke}
               strokeWidth={strokeWidth}
             />
+            {!isTarget && !isFlashed && w > 14 && (
+              <line
+                x1={x + 5}
+                y1={y + 1.2}
+                x2={x + w - 5}
+                y2={y + 1.2}
+                stroke="rgba(255,255,255,0.06)"
+                strokeWidth={1}
+              />
+            )}
             <rect
               x={x + 6}
               y={y + h - 4}
@@ -142,13 +159,13 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
               height={2}
               rx={1}
               fill={fingerColor}
-              opacity={isTarget ? 0.95 : 0.55}
+              opacity={isTarget ? 0.95 : 0.6}
             />
             {key.shiftLabel && (
               <text
                 x={x + 7}
                 y={y + 15}
-                fill="#7f8a99"
+                fill="#6a6b6c"
                 fontSize="10"
                 fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
               >
@@ -159,7 +176,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
               x={cx}
               y={cy + 4}
               textAnchor="middle"
-              fill={isTarget ? '#eef1f5' : '#cbd5e1'}
+              fill={isTarget ? '#f4f4f6' : '#cdcdcd'}
               fontSize={key.label.length > 3 ? '10' : key.label.length > 2 ? '11' : '13'}
               fontWeight={isTarget ? '600' : '500'}
               fontFamily="'JetBrains Mono', Inter, system-ui, sans-serif"
@@ -172,7 +189,7 @@ const StaticKeyGrid = React.memo<StaticKeyGridProps>(({ keys, svgH, nextKey, las
                 y1={y + h - 9}
                 x2={cx + 7}
                 y2={y + h - 9}
-                stroke="#9aa4b2"
+                stroke="#9c9c9d"
                 strokeWidth={1.6}
                 strokeLinecap="round"
               />
@@ -201,6 +218,7 @@ export interface VirtualKeyboardProps {
   latestFrameRef: React.RefObject<HandLandmarkFrame | null>;
   showTrails: boolean;
   onToggleTrails: () => void;
+  onOpenImportLayout?: () => void;
 }
 
 export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
@@ -214,11 +232,9 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   latestFrameRef,
   showTrails,
   onToggleTrails,
+  onOpenImportLayout,
 }) => {
-  const svgH = Math.max(
-    210,
-    Math.min(440, Math.round((SVG_W * layoutScale.rows) / Math.max(1, layoutScale.cols)))
-  );
+  const svgH = computeKeyboardSvgHeight(layoutScale, SVG_W);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailsRef = useRef<Partial<Record<FingerId, Point2D[]>>>({});
 
@@ -285,7 +301,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           ctx.globalAlpha = 0.92;
           ctx.fill();
           ctx.lineWidth = 1.8 * dpr;
-          ctx.strokeStyle = '#0d0f12';
+          ctx.strokeStyle = '#07080a';
           ctx.globalAlpha = 1;
           ctx.stroke();
 
@@ -294,9 +310,9 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           ctx.textAlign = 'center';
           ctx.lineJoin = 'round';
           ctx.lineWidth = 3 * dpr;
-          ctx.strokeStyle = '#14171c';
+          ctx.strokeStyle = '#0d0d0f';
           ctx.strokeText(label, cx, cy - 8.5 * dpr);
-          ctx.fillStyle = '#eef1f5';
+          ctx.fillStyle = '#f4f4f6';
           ctx.fillText(label, cx, cy - 8.5 * dpr);
           ctx.restore();
         }
@@ -312,27 +328,37 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   return (
     <section
       aria-label="Virtual keyboard"
-      className="w-full bg-[#14171c] border border-[#252b34] rounded-xl p-4"
+      className="w-full bg-surface border border-hairline rounded-xl p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <div className="text-sm text-[#9aa4b2]">
+        <div className="text-sm text-mute flex items-center gap-2">
           {nextKey ? (
             <span>
-              Next key:{' '}
-              <code className="font-mono font-medium text-[#eef1f5]">{nextKey.label}</code> ·{' '}
-              {nextKey.finger}
+              Next key: <code className="kbd text-ink">{nextKey.label}</code> · {nextKey.finger}
             </span>
           ) : (
             <span>Keymap</span>
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {lastFlash?.message && (
-            <span className="px-3 py-1.5 rounded-lg bg-[#2b1518] border border-[#7f1d1d] text-[#fca5a5] text-sm flex items-center gap-2">
+            <span className="px-3 py-1.5 rounded-lg bg-danger-soft border border-danger-border text-danger text-sm flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
               <span>{lastFlash.message}</span>
             </span>
+          )}
+          {onOpenImportLayout && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenImportLayout();
+              }}
+              className="btn-secondary px-3"
+            >
+              Import VIA/Vial/ZMK
+            </button>
           )}
           <button
             type="button"
@@ -340,11 +366,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
               e.currentTarget.blur();
               onToggleTrails();
             }}
-            className={`h-10 px-3 rounded-lg border text-sm font-medium ${
-              showTrails
-                ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-            }`}
+            className={showTrails ? 'btn-toggle-active' : 'btn-toggle'}
           >
             {showTrails ? 'Motion trails: on' : 'Motion trails: off'}
           </button>
@@ -361,7 +383,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         />
       </div>
 
-      <div className="mt-3 pt-3 border-t border-[#252b34] flex flex-wrap items-center justify-start gap-x-4 gap-y-2 text-xs text-[#9aa4b2]">
+      <div className="mt-3 pt-3 border-t border-hairline flex flex-wrap items-center justify-start gap-x-4 gap-y-2 text-xs text-mute">
         {ALL_FINGERS.filter((f) => f !== 'L-Thumb').map((f) => (
           <span key={f} className="flex items-center gap-1.5">
             <span

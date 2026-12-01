@@ -60,7 +60,7 @@ const VALID_GEOMETRIES = new Set<KeyboardGeometryPreset>([
   'MAC_LAPTOP',
 ]);
 
-function cloneQuad(quad: CalibrationQuad): CalibrationQuad {
+export function cloneQuad(quad: CalibrationQuad): CalibrationQuad {
   return {
     topLeft: { ...quad.topLeft },
     topRight: { ...quad.topRight },
@@ -68,6 +68,9 @@ function cloneQuad(quad: CalibrationQuad): CalibrationQuad {
     bottomRight: { ...quad.bottomRight },
   };
 }
+
+const finiteNum = (val: unknown, fallback: number): number =>
+  typeof val === 'number' && Number.isFinite(val) ? val : fallback;
 
 function isValidQuad(q: unknown): q is CalibrationQuad {
   if (!q || typeof q !== 'object') return false;
@@ -124,28 +127,18 @@ function normalizeProfile(
     ? cloneQuad(u.calibration)
     : cloneQuad(fallbackQuad);
   const fineTune: CalibrationFineTune = {
-    offsetX:
-      typeof u.fineTune?.offsetX === 'number' && Number.isFinite(u.fineTune.offsetX)
-        ? u.fineTune.offsetX
-        : fallbackFineTune.offsetX,
-    offsetY:
-      typeof u.fineTune?.offsetY === 'number' && Number.isFinite(u.fineTune.offsetY)
-        ? u.fineTune.offsetY
-        : fallbackFineTune.offsetY,
-    parallaxFactor:
-      typeof u.fineTune?.parallaxFactor === 'number' && Number.isFinite(u.fineTune.parallaxFactor)
-        ? u.fineTune.parallaxFactor
-        : fallbackFineTune.parallaxFactor,
+    offsetX: finiteNum(u.fineTune?.offsetX, fallbackFineTune.offsetX),
+    offsetY: finiteNum(u.fineTune?.offsetY, fallbackFineTune.offsetY),
+    parallaxFactor: finiteNum(u.fineTune?.parallaxFactor, fallbackFineTune.parallaxFactor),
   };
   const cameraOrientation: CameraOrientation = {
     mirrorX: Boolean(u.cameraOrientation?.mirrorX),
     flip180: Boolean(u.cameraOrientation?.flip180),
     swapHands: Boolean(u.cameraOrientation?.swapHands),
-    latencyOffsetMs:
-      typeof u.cameraOrientation?.latencyOffsetMs === 'number' &&
-      Number.isFinite(u.cameraOrientation.latencyOffsetMs)
-        ? u.cameraOrientation.latencyOffsetMs
-        : DEFAULT_CAMERA_ORIENTATION.latencyOffsetMs,
+    latencyOffsetMs: finiteNum(
+      u.cameraOrientation?.latencyOffsetMs,
+      DEFAULT_CAMERA_ORIENTATION.latencyOffsetMs
+    ),
     deviceId:
       typeof u.cameraOrientation?.deviceId === 'string' ? u.cameraOrientation.deviceId : null,
   };
@@ -160,11 +153,8 @@ function normalizeProfile(
     id: u.id,
     name: u.name.trim(),
     createdAt: typeof u.createdAt === 'number' ? u.createdAt : Date.now(),
-    cumulativeSeconds:
-      typeof u.cumulativeSeconds === 'number' && Number.isFinite(u.cumulativeSeconds)
-        ? u.cumulativeSeconds
-        : 0,
-    bestWpm: typeof u.bestWpm === 'number' && Number.isFinite(u.bestWpm) ? u.bestWpm : 0,
+    cumulativeSeconds: finiteNum(u.cumulativeSeconds, 0),
+    bestWpm: finiteNum(u.bestWpm, 0),
     layout,
     geometryPreset,
     calibration,

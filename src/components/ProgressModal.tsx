@@ -1,10 +1,7 @@
 import React, { useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import type { UserProfile } from '../types';
-
-function formatHours(seconds: number): string {
-  return `${(seconds / 3600).toFixed(2)} h`;
-}
+import { formatHours } from '../utils/uiHelpers';
 
 export interface ProgressModalProps {
   isOpen: boolean;
@@ -30,7 +27,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
 
   const renderSparkline = (values: number[], maxVal = 100, emptyText = 'Needs 2+ runs') => {
     if (values.length < 2) {
-      return <div className="text-sm text-[#7f8a99] py-6">{emptyText}</div>;
+      return <div className="text-sm text-ash py-6">{emptyText}</div>;
     }
     const max = Math.max(maxVal, ...values);
     const pts = values
@@ -45,7 +42,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
         <polyline
           points={pts}
           fill="none"
-          stroke="#10b981"
+          stroke="#59d499"
           strokeWidth={2}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -62,15 +59,15 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="progress-modal-title"
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      className="modal-backdrop"
     >
-      <div className="bg-[#14171c] border border-[#3a4350] rounded-xl max-w-4xl w-full p-6 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+      <div className="modal-panel max-w-4xl space-y-6 max-h-[90vh] overflow-y-auto">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <h2 id="progress-modal-title" className="text-lg font-semibold text-[#eef1f5]">
+            <h2 id="progress-modal-title" className="text-lg font-semibold text-ink">
               Session history — {user.name}
             </h2>
-            <p className="text-sm text-[#9aa4b2] tabular-nums">
+            <p className="text-sm text-mute tabular-nums">
               {user.sessions.length} runs ({recentVision.length} with tracking) · Best{' '}
               {user.bestWpm} WPM · {formatHours(user.cumulativeSeconds)} practiced
             </p>
@@ -80,7 +77,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
               <button
                 type="button"
                 onClick={onResetWeaknesses}
-                className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5]"
+                className="btn-secondary"
                 title={`Clear ${weakCharCount} weak characters and ${weakBigramCount} weak bigrams`}
               >
                 Reset weaknesses
@@ -90,7 +87,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close progress modal"
-              className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] flex items-center justify-center"
+              className="btn-icon"
             >
               <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -98,16 +95,16 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
         </div>
 
         {/* Flat 3-column trend strip separated by hairlines (no nested cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 border-y border-[#252b34] py-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 border-y border-hairline py-4">
           <div>
-            <div className="text-sm text-[#9aa4b2]">Net WPM (all runs)</div>
+            <div className="text-sm text-mute">Net WPM (all runs)</div>
             {renderSparkline(
               recentAll.map((s) => s.netWpm),
               120
             )}
           </div>
           <div>
-            <div className="text-sm text-[#9aa4b2]">Finger form (tracked)</div>
+            <div className="text-sm text-mute">Finger form (tracked)</div>
             {renderSparkline(
               recentVision.map((s) => s.formCompliancePct).filter((v): v is number => v !== null),
               100,
@@ -115,7 +112,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
             )}
           </div>
           <div>
-            <div className="text-sm text-[#9aa4b2]">Travel efficiency (tracked)</div>
+            <div className="text-sm text-mute">Travel efficiency (tracked)</div>
             {renderSparkline(
               recentVision.map((s) => s.efficiencyRatio).filter((v): v is number => v !== null),
               100,
@@ -126,21 +123,17 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
 
         {user.sessions.length === 0 ? (
           <div className="py-10 text-center space-y-4">
-            <p className="text-sm text-[#9aa4b2]">
+            <p className="text-sm text-mute">
               No completed runs yet. Finish a typing drill to record your metrics here.
             </p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] font-medium text-sm"
-            >
+            <button type="button" onClick={onClose} className="btn-primary">
               Start typing
             </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-[#252b34] text-[#9aa4b2]">
+              <thead className="border-b border-hairline text-mute">
                 <tr>
                   <th className="py-3 px-3 font-medium">Date</th>
                   <th className="py-3 px-3 font-medium">Mode</th>
@@ -152,7 +145,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                   <th className="py-3 px-3 font-medium text-right">Remove</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#252b34] tabular-nums">
+              <tbody className="divide-y divide-hairline tabular-nums">
                 {user.sessions
                   .slice()
                   .reverse()
@@ -170,20 +163,18 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                             setSelectedSessionId(isSelected ? null : s.id);
                           }
                         }}
-                        className={`cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#0f2922]/60 text-[#eef1f5]'
-                            : 'text-[#eef1f5] hover:bg-[#1c2026]'
+                        className={`cursor-pointer text-ink ${
+                          isSelected ? 'bg-accent-soft' : 'hover:bg-elevated'
                         }`}
                       >
-                        <td className="py-2.5 px-3 text-[#9aa4b2]">
+                        <td className="py-2.5 px-3 text-mute">
                           {new Date(s.timestamp).toLocaleDateString()}
                         </td>
                         <td className="py-2.5 px-3">{s.mode}</td>
-                        <td className="py-2.5 px-3 text-[#9aa4b2]">
+                        <td className="py-2.5 px-3 text-mute">
                           {s.hasVision ? (s.isDemoVision ? 'Simulated' : 'Camera') : 'Keyboard'}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-semibold text-[#10b981]">
+                        <td className="py-2.5 px-3 text-right font-semibold text-accent">
                           {s.netWpm}
                         </td>
                         <td className="py-2.5 px-3 text-right">{s.accuracyPct}%</td>
@@ -201,7 +192,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                               onDeleteSession(s.id);
                             }}
                             aria-label={`Delete session ${s.id}`}
-                            className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#2b1518] hover:text-[#fca5a5] inline-flex items-center justify-center"
+                            className="btn-icon hover:bg-danger-soft hover:text-danger"
                           >
                             <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                           </button>

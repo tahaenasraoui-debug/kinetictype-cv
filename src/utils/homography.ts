@@ -1,4 +1,5 @@
 import type { CalibrationFineTune, CalibrationQuad, CameraOrientation, Point2D } from '../types';
+import { drawOrientedVideoFrame } from './uiHelpers';
 
 export type Matrix3x3 = [number, number, number, number, number, number, number, number, number];
 
@@ -192,17 +193,10 @@ export function autoDetectKeyboardQuad(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.save();
-  if (orientation?.flip180) {
-    ctx.translate(w, h);
-    ctx.scale(-1, -1);
-  }
-  if (orientation?.mirrorX) {
-    ctx.translate(w, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(video, 0, 0, w, h);
-  ctx.restore();
+  drawOrientedVideoFrame(ctx, video, w, h, {
+    flip180: Boolean(orientation?.flip180),
+    mirrorX: Boolean(orientation?.mirrorX),
+  });
 
   const img = ctx.getImageData(0, 0, w, h).data;
   const gray = new Float32Array(w * h);

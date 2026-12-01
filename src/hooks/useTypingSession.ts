@@ -67,6 +67,16 @@ export interface UseTypingSessionOptions {
   onPartialPractice: (practicedSec: number) => void;
 }
 
+const EMPTY_LIVE_STATS = {
+  charCorrect: 0,
+  rawTotal: 0,
+  rawCorrect: 0,
+  visionTotal: 0,
+  visionCorrect: 0,
+  shiftTotal: 0,
+  shiftCorrect: 0,
+};
+
 function isTimedMode(m: DrillMode): boolean {
   return m === '15s' || m === '30s' || m === '60s';
 }
@@ -107,22 +117,7 @@ export function useTypingSession({
   const [runStatus, setRunStatus] = useState<RunStatus>('ready');
   const [startTimeMs, setStartTimeMs] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
-  const [records, setRecords] = useState<KeystrokeEventRecord[]>([]);
-  const [liveStats, setLiveStats] = useState<{
-    rawTotal: number;
-    rawCorrect: number;
-    visionTotal: number;
-    visionCorrect: number;
-    shiftTotal: number;
-    shiftCorrect: number;
-  }>({
-    rawTotal: 0,
-    rawCorrect: 0,
-    visionTotal: 0,
-    visionCorrect: 0,
-    shiftTotal: 0,
-    shiftCorrect: 0,
-  });
+  const [liveStats, setLiveStats] = useState(EMPTY_LIVE_STATS);
   const [lastFlash, setLastFlash] = useState<FlashFeedback | null>(null);
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [mistakeRecords, setMistakeRecords] = useState<KeystrokeEventRecord[]>([]);
@@ -152,6 +147,11 @@ export function useTypingSession({
   }, [typedText]);
 
   const syncLiveStats = useCallback(() => {
+    let charCorrect = 0;
+    for (const r of charRecordsRef.current) {
+      if (r.isCharCorrect) charCorrect += 1;
+    }
+
     const raw = rawRecordsRef.current;
     let rawCorrect = 0;
     let visionTotal = 0;
@@ -170,6 +170,7 @@ export function useTypingSession({
       }
     }
     setLiveStats({
+      charCorrect,
       rawTotal: raw.length,
       rawCorrect,
       visionTotal,
@@ -189,6 +190,40 @@ export function useTypingSession({
     pendingRefinementsRef.current.clear();
   }, []);
 
+  const applyFreshRunState = useCallback(
+    (targetMode: DrillMode, targetOptions: DrillOptions) => {
+      const freshPrompt = generateTypingPrompt(
+        targetMode,
+        activeUser.weakChars,
+        activeUser.weakBigrams,
+        customText,
+        targetOptions
+      );
+      promptTextRef.current = freshPrompt;
+      typedTextRef.current = '';
+      setPromptText(freshPrompt);
+      setTypedText('');
+      runStatusRef.current = 'ready';
+      setRunStatus('ready');
+      startTimeMsRef.current = null;
+      setStartTimeMs(null);
+      setElapsedSec(0);
+      setLastSummary(null);
+      setMistakeRecords([]);
+      setLastFlash(null);
+      charRecordsRef.current = [];
+      rawRecordsRef.current = [];
+      setLiveStats(EMPTY_LIVE_STATS);
+      lastFingerPosRef.current = {};
+      lastKeystrokeTsRef.current = null;
+      lastFingerUsedRef.current = null;
+      lastShiftCodeRef.current = null;
+      homeDriftSamplesRef.current = [];
+      ulnarSamplesRef.current = [];
+    },
+    [activeUser.weakBigrams, activeUser.weakChars, customText]
+  );
+
   useEffect(() => {
     return () => clearPendingRefinements(false);
   }, [clearPendingRefinements]);
@@ -198,51 +233,8 @@ export function useTypingSession({
     if (prevUserIdRef.current === activeUser.id) return;
     prevUserIdRef.current = activeUser.id;
     clearPendingRefinements(false);
-    const freshPrompt = generateTypingPrompt(
-      mode,
-      activeUser.weakChars,
-      activeUser.weakBigrams,
-      customText,
-      drillOptions
-    );
-    promptTextRef.current = freshPrompt;
-    typedTextRef.current = '';
-    setPromptText(freshPrompt);
-    setTypedText('');
-    runStatusRef.current = 'ready';
-    setRunStatus('ready');
-    startTimeMsRef.current = null;
-    setStartTimeMs(null);
-    setElapsedSec(0);
-    setLastSummary(null);
-    setMistakeRecords([]);
-    setLastFlash(null);
-    charRecordsRef.current = [];
-    rawRecordsRef.current = [];
-    lastFingerPosRef.current = {};
-    lastKeystrokeTsRef.current = null;
-    lastFingerUsedRef.current = null;
-    lastShiftCodeRef.current = null;
-    homeDriftSamplesRef.current = [];
-    ulnarSamplesRef.current = [];
-    setRecords([]);
-    setLiveStats({
-      rawTotal: 0,
-      rawCorrect: 0,
-      visionTotal: 0,
-      visionCorrect: 0,
-      shiftTotal: 0,
-      shiftCorrect: 0,
-    });
-  }, [
-    activeUser.id,
-    activeUser.weakBigrams,
-    activeUser.weakChars,
-    clearPendingRefinements,
-    customText,
-    drillOptions,
-    mode,
-  ]);
+    applyFreshRunState(mode, drillOptions);
+  }, [activeUser.id, applyFreshRunState, clearPendingRefinements, drillOptions, mode]);
 
   // Clear flash pill after brief pulse
   useEffect(() => {
@@ -265,25 +257,18 @@ export function useTypingSession({
       const now = performance.now();
 
       if (lastKeystrokeTsRef.current && now - lastKeystrokeTsRef.current > 400) {
-        const lIdx = projs.find((p) => p.finger === 'L-Index');
-        const rIdx = projs.find((p) => p.finger === 'R-Index');
         const keyUnitW = 1 / Math.max(1, layoutScale.cols);
         const keyUnitH = 1 / Math.max(1, layoutScale.rows);
-        if (lIdx) {
-          homeDriftSamplesRef.current.push(
-            Math.hypot(
-              (lIdx.normX - homeCenters['L-Index'].x) / keyUnitW,
-              (lIdx.normY - homeCenters['L-Index'].y) / keyUnitH
-            )
-          );
-        }
-        if (rIdx) {
-          homeDriftSamplesRef.current.push(
-            Math.hypot(
-              (rIdx.normX - homeCenters['R-Index'].x) / keyUnitW,
-              (rIdx.normY - homeCenters['R-Index'].y) / keyUnitH
-            )
-          );
+        for (const finger of ['L-Index', 'R-Index'] as const) {
+          const idxProj = projs.find((p) => p.finger === finger);
+          if (idxProj) {
+            homeDriftSamplesRef.current.push(
+              Math.hypot(
+                (idxProj.normX - homeCenters[finger].x) / keyUnitW,
+                (idxProj.normY - homeCenters[finger].y) / keyUnitH
+              )
+            );
+          }
         }
       }
 
@@ -326,7 +311,6 @@ export function useTypingSession({
 
       setLastSummary(summary);
       setMistakeRecords(rawRecs.filter((r) => r.hasVision && !r.isFingerCorrect));
-      setRecords([...charRecs]);
       syncLiveStats();
 
       onSessionComplete(summary, safeElapsed, updatedWeakChars, updatedWeakBigrams);
@@ -348,54 +332,9 @@ export function useTypingSession({
       const targetMode = overrideMode ?? mode;
       const targetOptions = overrideOptions ?? drillOptions;
       if (overrideMode) setMode(overrideMode);
-
-      const freshPrompt = generateTypingPrompt(
-        targetMode,
-        activeUser.weakChars,
-        activeUser.weakBigrams,
-        customText,
-        targetOptions
-      );
-
-      promptTextRef.current = freshPrompt;
-      typedTextRef.current = '';
-      setPromptText(freshPrompt);
-      setTypedText('');
-      runStatusRef.current = 'ready';
-      setRunStatus('ready');
-      startTimeMsRef.current = null;
-      setStartTimeMs(null);
-      setElapsedSec(0);
-      setLastSummary(null);
-      setMistakeRecords([]);
-      setLastFlash(null);
-      charRecordsRef.current = [];
-      rawRecordsRef.current = [];
-      setRecords([]);
-      setLiveStats({
-        rawTotal: 0,
-        rawCorrect: 0,
-        visionTotal: 0,
-        visionCorrect: 0,
-        shiftTotal: 0,
-        shiftCorrect: 0,
-      });
-      lastFingerPosRef.current = {};
-      lastKeystrokeTsRef.current = null;
-      lastFingerUsedRef.current = null;
-      lastShiftCodeRef.current = null;
-      homeDriftSamplesRef.current = [];
-      ulnarSamplesRef.current = [];
+      applyFreshRunState(targetMode, targetOptions);
     },
-    [
-      activeUser.weakBigrams,
-      activeUser.weakChars,
-      clearPendingRefinements,
-      customText,
-      drillOptions,
-      mode,
-      onPartialPractice,
-    ]
+    [applyFreshRunState, clearPendingRefinements, drillOptions, mode, onPartialPractice]
   );
 
   // Live timer
@@ -596,7 +535,6 @@ export function useTypingSession({
             pendingRefinementsRef.current.delete(pendingItem);
             pendingItem.refine();
             if (runStatusRef.current === 'running') {
-              setRecords([...charRecordsRef.current]);
               syncLiveStats();
             }
           },
@@ -644,7 +582,6 @@ export function useTypingSession({
 
       typedTextRef.current = nextTyped;
       setTypedText(nextTyped);
-      setRecords([...charRecordsRef.current]);
       syncLiveStats();
 
       // Stream additional words in timed modes so fast typists never hit an empty buffer
@@ -784,7 +721,7 @@ export function useTypingSession({
         const nextTyped = currentTyped.slice(0, currentTyped.length - removeCount);
         typedTextRef.current = nextTyped;
         setTypedText(nextTyped);
-        setRecords([...charRecordsRef.current]);
+        syncLiveStats();
 
         const prevRecord = charRecordsRef.current[charRecordsRef.current.length - 1];
         lastFingerUsedRef.current = prevRecord ? prevRecord.detectedFinger : null;
@@ -817,13 +754,20 @@ export function useTypingSession({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [commitTypedChar, isModalOpen, mode, onToggleCalibration, onToggleZen, resetTest]);
+  }, [
+    commitTypedChar,
+    isModalOpen,
+    mode,
+    onToggleCalibration,
+    onToggleZen,
+    resetTest,
+    syncLiveStats,
+  ]);
 
   const liveWpm = useMemo(() => {
     if (elapsedSec < 0.5) return 0;
-    const correct = records.filter((r) => r.isCharCorrect).length;
-    return Math.round(correct / 5 / (elapsedSec / 60));
-  }, [elapsedSec, records]);
+    return Math.round(liveStats.charCorrect / 5 / (elapsedSec / 60));
+  }, [elapsedSec, liveStats.charCorrect]);
 
   const liveAccuracy = useMemo(() => {
     if (liveStats.rawTotal === 0) return 100;
@@ -860,7 +804,6 @@ export function useTypingSession({
     lastSummary,
     mistakeRecords,
     resetTest,
-    finishRun,
     handleComposedInput,
   };
 }

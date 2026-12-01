@@ -17,48 +17,45 @@ class AudioCoachEngine {
     return this.ctx;
   }
 
+  private playTone(
+    ctx: AudioContext,
+    startAt: number,
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number,
+    freqDur: number,
+    peakGain: number,
+    gainDur: number,
+    stopDur: number
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, startAt);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, startAt + freqDur);
+    gain.gain.setValueAtTime(peakGain, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.001, startAt + gainDur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + stopDur);
+  }
+
   playCorrectClick(mode: AudioMode): void {
     if (mode !== 'all') return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(180, now + 0.025);
-
-    gain.gain.setValueAtTime(0.04, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.03);
+    this.playTone(ctx, ctx.currentTime, 'triangle', 520, 180, 0.025, 0.04, 0.028, 0.03);
   }
 
   playWrongFingerAlert(mode: AudioMode): void {
     if (mode === 'muted') return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-
     const now = ctx.currentTime;
-    [0, 0.065].forEach((offset) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(165, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(110, now + offset + 0.05);
-
-      gain.gain.setValueAtTime(0.075, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.06);
-    });
+    for (const offset of [0, 0.065]) {
+      this.playTone(ctx, now + offset, 'sawtooth', 165, 110, 0.05, 0.075, 0.055, 0.06);
+    }
   }
 }
 

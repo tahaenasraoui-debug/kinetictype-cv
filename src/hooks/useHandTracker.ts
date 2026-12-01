@@ -55,21 +55,26 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
   useEffect(() => {
     const md = navigator.mediaDevices;
     if (!md) return;
-    let cancelled = false;
     const syncDevices = () => {
-      md.enumerateDevices?.()
-        .then((list) => {
-          if (!cancelled && isMountedRef.current) {
-            setDevices(list.filter((d) => d.kind === 'videoinput'));
-          }
-        })
-        .catch(() => {});
+      void refreshDevices();
     };
     syncDevices();
     md.addEventListener?.('devicechange', syncDevices);
     return () => {
-      cancelled = true;
       md.removeEventListener?.('devicechange', syncDevices);
+    };
+  }, [refreshDevices]);
+
+  const createFpsMeter = useCallback((startTs: number) => {
+    let frameCounter = 0;
+    let lastFpsTs = startTs;
+    return (now: number) => {
+      frameCounter += 1;
+      if (now - lastFpsTs >= 1000) {
+        setFps(Math.round((frameCounter * 1000) / (now - lastFpsTs)));
+        frameCounter = 0;
+        lastFpsTs = now;
+      }
     };
   }, []);
 
@@ -110,10 +115,6 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
     setFps(0);
   }, [releaseLoopsAndStream]);
 
-  const stopDemoMode = useCallback(() => {
-    stopCamera();
-  }, [stopCamera]);
-
   const startDemoMode = useCallback(() => {
     startSeqRef.current += 1;
     const seq = startSeqRef.current;
@@ -133,8 +134,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
     setStatus('active');
     setFps(60);
 
-    let frameCounter = 0;
-    let lastFpsTs = now;
+    const recordDemoFrame = createFpsMeter(now);
 
     const tickDemo = () => {
       if (!isMountedRef.current || startSeqRef.current !== seq || !demoSimRef.current) return;
@@ -142,19 +142,13 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
       const frame = demoSimRef.current.step(t, homeCentersRef.current, quadRef.current);
       ringBufferRef.current.push(frame);
       latestFrameRef.current = frame;
-
-      frameCounter += 1;
-      if (t - lastFpsTs >= 1000) {
-        setFps(Math.round((frameCounter * 1000) / (t - lastFpsTs)));
-        frameCounter = 0;
-        lastFpsTs = t;
-      }
+      recordDemoFrame(t);
 
       demoRafRef.current = requestAnimationFrame(tickDemo);
     };
 
     demoRafRef.current = requestAnimationFrame(tickDemo);
-  }, [homeCentersRef, quadRef, releaseLoopsAndStream]);
+  }, [createFpsMeter, homeCentersRef, quadRef, releaseLoopsAndStream]);
 
   const notifyDemoKeystroke = useCallback(
     (keyDef: KeyDef) => {
@@ -224,27 +218,23 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
           const modelAssetPath =
             'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
+          const createWithDelegate = (targetDelegate: 'GPU' | 'CPU') =>
+            HandLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath, delegate: targetDelegate },
+              runningMode: 'VIDEO',
+              numHands: 2,
+              minHandDetectionConfidence: 0.55,
+              minHandPresenceConfidence: 0.55,
+              minTrackingConfidence: 0.55,
+            });
+
           let activeDelegate: 'GPU' | 'CPU' = 'GPU';
           let landmarker: HandLandmarkerType;
           try {
-            landmarker = await HandLandmarker.createFromOptions(vision, {
-              baseOptions: { modelAssetPath, delegate: 'GPU' },
-              runningMode: 'VIDEO',
-              numHands: 2,
-              minHandDetectionConfidence: 0.55,
-              minHandPresenceConfidence: 0.55,
-              minTrackingConfidence: 0.55,
-            });
+            landmarker = await createWithDelegate('GPU');
           } catch {
             activeDelegate = 'CPU';
-            landmarker = await HandLandmarker.createFromOptions(vision, {
-              baseOptions: { modelAssetPath, delegate: 'CPU' },
-              runningMode: 'VIDEO',
-              numHands: 2,
-              minHandDetectionConfidence: 0.55,
-              minHandPresenceConfidence: 0.55,
-              minTrackingConfidence: 0.55,
-            });
+            landmarker = await createWithDelegate('CPU');
           }
 
           if (!isMountedRef.current || startSeq !== startSeqRef.current) {
@@ -264,8 +254,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
         setStatus('active');
 
         let lastVideoTime = -1;
-        let frameCounter = 0;
-        let lastFpsTs = performance.now();
+        const recordCameraFrame = createFpsMeter(performance.now());
 
         const processFrame = () => {
           const video = videoRef.current;
@@ -297,13 +286,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
           };
           ringBufferRef.current.push(frame);
           latestFrameRef.current = frame;
-
-          frameCounter += 1;
-          if (now - lastFpsTs >= 1000) {
-            setFps(Math.round((frameCounter * 1000) / (now - lastFpsTs)));
-            frameCounter = 0;
-            lastFpsTs = now;
-          }
+          recordCameraFrame(now);
         };
 
         const videoEl = videoRef.current;
@@ -332,7 +315,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
         setStatus('fallback');
       }
     },
-    [orientationRef, refreshDevices, releaseLoopsAndStream]
+    [createFpsMeter, orientationRef, refreshDevices, releaseLoopsAndStream]
   );
 
   useEffect(() => {
@@ -354,14 +337,12 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
     delegate,
     isDemoMode,
     devices,
-    refreshDevices,
     videoRef,
     ringBufferRef,
     latestFrameRef,
     startCamera,
     stopCamera,
     startDemoMode,
-    stopDemoMode,
     notifyDemoKeystroke,
   };
 }

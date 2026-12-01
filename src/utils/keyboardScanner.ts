@@ -1,6 +1,7 @@
 import type { CalibrationQuad, CameraOrientation, CustomKeyDef } from '../types';
 import { assignFingersByGeometry } from './customLayouts';
 import { applyHomography, computeHomography, invertHomography } from './homography';
+import { drawOrientedVideoFrame } from './uiHelpers';
 
 export interface ScanOptions {
   expectedRows: 'auto' | 3 | 4 | 5 | 6;
@@ -122,17 +123,10 @@ export function rectifySourceToGrayscale(
   const ctx = capCanvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.save();
-  if (orientation?.flip180) {
-    ctx.translate(capCanvas.width, capCanvas.height);
-    ctx.scale(-1, -1);
-  }
-  if (orientation?.mirrorX) {
-    ctx.translate(capCanvas.width, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(source, 0, 0, capCanvas.width, capCanvas.height);
-  ctx.restore();
+  drawOrientedVideoFrame(ctx, source, capCanvas.width, capCanvas.height, {
+    flip180: Boolean(orientation?.flip180),
+    mirrorX: Boolean(orientation?.mirrorX),
+  });
 
   const img = ctx.getImageData(0, 0, capCanvas.width, capCanvas.height).data;
   const H = computeHomography(quad);
@@ -265,7 +259,6 @@ export function detectKeycapsFromGrayscale(
   const sensitivity = Math.max(0.15, Math.min(1, opts.sensitivity));
 
   const gxMap = new Float32Array(width * height);
-  const gyMap = new Float32Array(width * height);
   const rowEdge = new Float32Array(height);
   const colActivity = new Float32Array(width);
 
@@ -290,7 +283,6 @@ export function detectKeycapsFromGrayscale(
       const ax = Math.abs(gx);
       const ay = Math.abs(gy);
       gxMap[idx] = ax;
-      gyMap[idx] = ay;
       rowSumY += ay;
       colActivity[x] += ax;
     }
@@ -446,10 +438,16 @@ export function detectKeycapsFromGrayscale(
   const medianW = sortedWidths[Math.floor(sortedWidths.length * 0.45)] || nominalUnitPx;
   const unitPx = Math.max(8, medianW);
 
+  const rowTotals = new Array<number>(detectedRows).fill(0);
+  for (const box of rawBoxes) {
+    rowTotals[box.row] += 1;
+  }
+  const rowSeen = new Array<number>(detectedRows).fill(0);
+
   const keys: CustomKeyDef[] = rawBoxes.map((box, idx) => {
-    const rowTotalBoxes = rawBoxes.filter((b) => b.row === box.row);
-    const posInRow = rowTotalBoxes.indexOf(box);
-    const colRatio = rowTotalBoxes.length > 1 ? posInRow / (rowTotalBoxes.length - 1) : 0.5;
+    const totalInRow = rowTotals[box.row] ?? 1;
+    const posInRow = rowSeen[box.row]++;
+    const colRatio = totalInRow > 1 ? posInRow / (totalInRow - 1) : 0.5;
     const xU = Number((Math.round((box.x0 / unitPx) * 4) / 4).toFixed(2));
     const wU = Math.max(
       0.75,

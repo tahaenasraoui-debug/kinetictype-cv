@@ -2,29 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Pause, Play } from 'lucide-react';
 import type {
   CalibrationFineTune,
-  FingerId,
   KeyDef,
   KeystrokeEventRecord,
   LayoutScale,
   Point3D,
   SessionSummary,
 } from '../types';
-import { HAND_CONNECTIONS } from '../utils/constants';
+import { FINGER_TO_LANDMARK, HAND_CONNECTIONS } from '../utils/constants';
 import { applyHomography, type Matrix3x3 } from '../utils/homography';
 import { ALL_FINGERS, FINGER_COLORS } from '../utils/qwertyLayout';
-
-const FINGER_TO_LANDMARK: Record<FingerId, { side: 'left' | 'right'; index: number }> = {
-  'L-Thumb': { side: 'left', index: 4 },
-  'L-Index': { side: 'left', index: 8 },
-  'L-Middle': { side: 'left', index: 12 },
-  'L-Ring': { side: 'left', index: 16 },
-  'L-Pinky': { side: 'left', index: 20 },
-  'R-Thumb': { side: 'right', index: 4 },
-  'R-Index': { side: 'right', index: 8 },
-  'R-Middle': { side: 'right', index: 12 },
-  'R-Ring': { side: 'right', index: 16 },
-  'R-Pinky': { side: 'right', index: 20 },
-};
+import { computeKeyboardSvgHeight } from '../utils/uiHelpers';
 
 export interface AnalyticsReportProps {
   summary: SessionSummary;
@@ -47,10 +34,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
   onTrainWeaknesses,
   onRestart,
 }) => {
-  const svgH = Math.max(
-    210,
-    Math.min(440, Math.round((900 * layoutScale.rows) / Math.max(1, layoutScale.cols)))
-  );
+  const svgH = computeKeyboardSvgHeight(layoutScale, 900);
   const [selectedMistakeIdx, setSelectedMistakeIdx] = useState(0);
   const [replayFrameIdx, setReplayFrameIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -93,10 +77,10 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
       {/* Run summary header + primary CTA */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold text-[#eef1f5]">
+          <h1 className="text-xl font-semibold text-ink">
             Run summary — {summary.totalKeystrokes} keystrokes in {summary.durationSec}s
           </h1>
-          <p className="text-sm text-[#9aa4b2] max-w-[65ch] tabular-nums">
+          <p className="text-sm text-mute max-w-[65ch] tabular-nums">
             {trackingSource} · {summary.errorKeystrokes}{' '}
             {summary.errorKeystrokes === 1 ? 'error' : 'errors'}
             {summary.shiftCompliancePct !== null
@@ -106,69 +90,61 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={onTrainWeaknesses}
-            className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#041f15] font-medium text-sm"
-          >
+          <button type="button" onClick={onTrainWeaknesses} className="btn-primary">
             Practice weak keys
           </button>
-          <button
-            type="button"
-            onClick={onRestart}
-            className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium text-sm"
-          >
+          <button type="button" onClick={onRestart} className="btn-secondary">
             Start next run
           </button>
         </div>
       </div>
 
       {/* Flat horizontal metric strip */}
-      <div className="border-y border-[#252b34] py-6 grid grid-cols-2 sm:grid-cols-5 gap-6">
+      <div className="border-y border-hairline py-6 grid grid-cols-2 sm:grid-cols-5 gap-6">
         <div>
-          <div className="text-sm text-[#9aa4b2]">Net WPM</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#10b981] mt-1">
+          <div className="text-sm text-mute">Net WPM</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-accent mt-1">
             {summary.netWpm}
           </div>
-          <div className="text-xs text-[#7f8a99] tabular-nums mt-1">Raw {summary.rawWpm} WPM</div>
+          <div className="text-xs text-ash tabular-nums mt-1">Raw {summary.rawWpm} WPM</div>
         </div>
         <div>
-          <div className="text-sm text-[#9aa4b2]">Accuracy</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#eef1f5] mt-1">
+          <div className="text-sm text-mute">Accuracy</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-ink mt-1">
             {summary.accuracyPct}%
           </div>
-          <div className="text-xs text-[#7f8a99] mt-1">Keystroke precision</div>
+          <div className="text-xs text-ash mt-1">Keystroke precision</div>
         </div>
         <div>
-          <div className="text-sm text-[#9aa4b2]">Finger form</div>
+          <div className="text-sm text-mute">Finger form</div>
           <div
             className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
-              summary.formCompliancePct === null ? 'text-[#7f8a99]' : 'text-[#eef1f5]'
+              summary.formCompliancePct === null ? 'text-ash' : 'text-ink'
             }`}
           >
             {summary.formCompliancePct === null ? 'N/A' : `${summary.formCompliancePct}%`}
           </div>
-          <div className="text-xs text-[#7f8a99] mt-1">
+          <div className="text-xs text-ash mt-1">
             {summary.formCompliancePct === null ? 'Camera off' : 'Canonical finger match'}
           </div>
         </div>
         <div>
-          <div className="text-sm text-[#9aa4b2]">Rhythm</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-[#eef1f5] mt-1">
+          <div className="text-sm text-mute">Rhythm</div>
+          <div className="text-[32px] leading-tight font-semibold tabular-nums text-ink mt-1">
             {summary.rhythmConsistencyPct}%
           </div>
-          <div className="text-xs text-[#7f8a99] mt-1">Cadence stability</div>
+          <div className="text-xs text-ash mt-1">Cadence stability</div>
         </div>
         <div>
-          <div className="text-sm text-[#9aa4b2]">Travel efficiency</div>
+          <div className="text-sm text-mute">Travel efficiency</div>
           <div
             className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
-              summary.efficiencyRatio === null ? 'text-[#7f8a99]' : 'text-[#eef1f5]'
+              summary.efficiencyRatio === null ? 'text-ash' : 'text-ink'
             }`}
           >
             {summary.efficiencyRatio === null ? 'N/A' : `${summary.efficiencyRatio}%`}
           </div>
-          <div className="text-xs text-[#7f8a99] tabular-nums mt-1">
+          <div className="text-xs text-ash tabular-nums mt-1">
             {summary.efficiencyRatio === null
               ? 'Camera off'
               : `${summary.totalTravelKeys.toFixed(1)}u vs ${summary.optimalTravelKeys.toFixed(1)}u`}
@@ -181,39 +157,39 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         <div className="space-y-8">
           {/* Frequent wrong-finger keys */}
           <section className="space-y-3">
-            <h2 className="text-base font-semibold text-[#eef1f5]">Frequent wrong-finger keys</h2>
+            <h2 className="text-base font-semibold text-ink">Frequent wrong-finger keys</h2>
             {!summary.hasVision ? (
-              <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+              <p className="text-sm text-mute max-w-[65ch]">
                 Hand tracking was off for this run. Enable your camera or simulate hands to measure
                 finger selection.
               </p>
             ) : summary.badHabits.length === 0 ? (
-              <div className="p-3 rounded-lg bg-[#0f2922] border border-[#14532d] text-[#86efac] text-sm flex items-center gap-2">
+              <div className="p-3 rounded-lg bg-[#0e261c] border border-accent-border text-accent text-sm flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>All strikes matched the canonical touch-typing finger</span>
               </div>
             ) : (
-              <ul className="divide-y divide-[#252b34] border-t border-[#252b34]">
+              <ul className="divide-y divide-hairline border-t border-hairline">
                 {summary.badHabits.map((hb, idx) => (
                   <li
                     key={`${hb.keyLabel}_${idx}`}
                     className="py-3 flex items-center justify-between gap-4 text-sm"
                   >
                     <div>
-                      <div className="text-[#eef1f5]">
+                      <div className="text-ink">
                         <code className="font-mono font-medium">[{hb.keyLabel}]</code>
                         {hb.commonWrongFinger && (
-                          <span className="text-[#fca5a5] ml-2">
+                          <span className="text-danger ml-2">
                             used {hb.commonWrongFinger} instead of {hb.expectedFinger}
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-[#9aa4b2] mt-0.5 tabular-nums">
+                      <div className="text-xs text-mute mt-0.5 tabular-nums">
                         {hb.wrongFingerCount}{' '}
                         {hb.wrongFingerCount === 1 ? 'mismatch' : 'mismatches'}
                       </div>
                     </div>
-                    <span className="text-sm text-[#9aa4b2] tabular-nums shrink-0">
+                    <span className="text-sm text-mute tabular-nums shrink-0">
                       {Math.round(hb.avgLatencyMs)} ms avg
                     </span>
                   </li>
@@ -224,10 +200,10 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
 
           {/* Hand load and posture */}
           <section className="space-y-4">
-            <h2 className="text-base font-semibold text-[#eef1f5]">Hand load and posture</h2>
+            <h2 className="text-base font-semibold text-ink">Hand load and posture</h2>
 
             <div className="space-y-2">
-              <div className="flex justify-between text-xs text-[#9aa4b2] tabular-nums">
+              <div className="flex justify-between text-xs text-mute tabular-nums">
                 <span>
                   Left hand {leftShare}% ({summary.leftHandStrikes} hits ·{' '}
                   {Math.round(summary.leftAvgLatencyMs)} ms)
@@ -237,39 +213,39 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                   {Math.round(summary.rightAvgLatencyMs)} ms)
                 </span>
               </div>
-              <div className="w-full h-2 rounded-sm bg-[#252b34] overflow-hidden flex">
-                <div className="bg-[#10b981] h-full" style={{ width: `${leftShare}%` }} />
-                <div className="bg-[#64748b] h-full" style={{ width: `${rightShare}%` }} />
+              <div className="w-full h-2 rounded-sm bg-hairline overflow-hidden flex">
+                <div className="bg-accent h-full" style={{ width: `${leftShare}%` }} />
+                <div className="bg-ash h-full" style={{ width: `${rightShare}%` }} />
               </div>
             </div>
 
-            <dl className="divide-y divide-[#252b34] border-t border-[#252b34] text-sm">
+            <dl className="divide-y divide-hairline border-t border-hairline text-sm">
               <div className="py-3 flex items-center justify-between gap-4">
-                <dt className="text-[#9aa4b2]">Home-row drift (F/J)</dt>
-                <dd className="text-[#eef1f5] font-medium tabular-nums">
+                <dt className="text-mute">Home-row drift (F/J)</dt>
+                <dd className="text-ink font-medium tabular-nums">
                   {summary.avgHomeRowDriftKeys !== null
                     ? `${summary.avgHomeRowDriftKeys.toFixed(2)} key-widths`
                     : 'N/A'}
                 </dd>
               </div>
               <div className="py-3 flex items-center justify-between gap-4">
-                <dt className="text-[#9aa4b2]">Wrist alignment</dt>
-                <dd className="text-[#eef1f5] font-medium tabular-nums">
+                <dt className="text-mute">Wrist alignment</dt>
+                <dd className="text-ink font-medium tabular-nums">
                   {summary.ergonomicScorePct !== null ? `${summary.ergonomicScorePct}%` : 'N/A'}
                 </dd>
               </div>
               <div className="py-3 flex items-center justify-between gap-4">
-                <dt className="text-[#9aa4b2]">Fatigue check</dt>
+                <dt className="text-mute">Fatigue check</dt>
                 <dd className="flex items-center gap-1.5">
                   {!summary.hasVision ? (
-                    <span className="text-[#7f8a99]">N/A</span>
+                    <span className="text-ash">N/A</span>
                   ) : summary.fatigueSpikeDetected ? (
-                    <span className="text-[#fca5a5] flex items-center gap-1.5">
+                    <span className="text-danger flex items-center gap-1.5">
                       <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                       <span>Late-run drift detected</span>
                     </span>
                   ) : (
-                    <span className="text-[#86efac] flex items-center gap-1.5">
+                    <span className="text-accent flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                       <span>Steady posture</span>
                     </span>
@@ -281,18 +257,16 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         </div>
 
         {/* Focal visual: Slow-motion trajectory replay */}
-        <section className="bg-[#14171c] border border-[#252b34] rounded-xl p-6 space-y-4">
+        <section className="bg-surface border border-hairline rounded-xl p-6 space-y-4">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-[#eef1f5]">
-              Wrong-finger trajectory replay
-            </h2>
-            <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+            <h2 className="text-base font-semibold text-ink">Wrong-finger trajectory replay</h2>
+            <p className="text-sm text-mute max-w-[65ch]">
               {mistakeRecords.length > 0 && activeMistake && activeTargetKey ? (
                 <>
                   Projected 21-point hand path before striking{' '}
-                  <code className="font-mono text-[#eef1f5]">[{activeTargetKey.label}]</code> with{' '}
-                  <span className="text-[#fca5a5]">{activeMistake.detectedFinger}</span> instead of{' '}
-                  <span className="text-[#86efac]">{activeMistake.expectedFinger}</span>
+                  <code className="font-mono text-ink">[{activeTargetKey.label}]</code> with{' '}
+                  <span className="text-danger">{activeMistake.detectedFinger}</span> instead of{' '}
+                  <span className="text-accent">{activeMistake.expectedFinger}</span>
                 </>
               ) : (
                 'Frame-by-frame hand posture leading into any mismatched finger strike.'
@@ -314,11 +288,11 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                         setSelectedMistakeIdx(idx);
                         setReplayFrameIdx(0);
                       }}
-                      className={`h-10 px-3 rounded-lg font-mono text-sm border ${
+                      className={
                         active
-                          ? 'bg-[#2b1518] border-[#7f1d1d] text-[#fca5a5]'
-                          : 'bg-[#1c2026] border-[#3a4350] text-[#9aa4b2] hover:bg-[#252b34] hover:text-[#eef1f5]'
-                      }`}
+                          ? 'btn-danger font-mono px-3'
+                          : 'btn-secondary font-mono px-3 text-mute hover:text-ink'
+                      }
                     >
                       {mk.label} ({m.detectedFinger})
                     </button>
@@ -331,7 +305,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsPlaying((p) => !p)}
-                    className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] flex items-center gap-2"
+                    className="btn-secondary px-3"
                   >
                     {isPlaying ? (
                       <Pause className="w-4 h-4" strokeWidth={1.75} />
@@ -347,11 +321,11 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                         key={spd}
                         type="button"
                         onClick={() => setPlaybackSpeed(spd)}
-                        className={`h-10 px-3 rounded-lg text-sm tabular-nums ${
+                        className={
                           playbackSpeed === spd
-                            ? 'bg-[#0f2922] text-[#86efac]'
-                            : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                        }`}
+                            ? 'btn-tab-active px-3 tabular-nums'
+                            : 'btn-tab px-3 tabular-nums'
+                        }
                       >
                         {spd}×
                       </button>
@@ -369,16 +343,16 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                         setIsPlaying(false);
                         setReplayFrameIdx(parseInt(e.target.value, 10));
                       }}
-                      className="w-full accent-emerald-500"
+                      className="w-full"
                     />
-                    <span className="text-xs text-[#9aa4b2] tabular-nums whitespace-nowrap">
+                    <span className="text-xs text-mute tabular-nums whitespace-nowrap">
                       {clampedIdx + 1}/{replayFrames.length}
                     </span>
                   </div>
                 </div>
               )}
 
-              <div className="w-full bg-[#0d0f12] border border-[#252b34] rounded-lg p-3 space-y-2">
+              <div className="w-full bg-canvas border border-hairline rounded-lg p-3 space-y-2">
                 {currentReplayFrame ? (
                   <div className="w-full" style={{ aspectRatio: `970 / ${svgH + 140}` }}>
                     <svg
@@ -393,8 +367,8 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                           k.id && activeTargetKey.id
                             ? k.id === activeTargetKey.id
                             : k.code === activeTargetKey.code;
-                        const fill = isTarget ? '#0f2922' : '#1c2026';
-                        const stroke = isTarget ? '#10b981' : '#313944';
+                        const fill = isTarget ? '#0e261c' : '#141517';
+                        const stroke = isTarget ? '#59d499' : '#282b2e';
                         const sw = isTarget ? 2.4 : 1.1;
                         const reactKey = k.id ?? `${k.code}_${k.x}_${k.y}_${idx}`;
 
@@ -464,7 +438,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                                 y1={mapped[a].y * svgH}
                                 x2={mapped[b].x * 900}
                                 y2={mapped[b].y * svgH}
-                                stroke={side === 'left' ? '#cbd5e1' : '#64748b'}
+                                stroke={side === 'left' ? '#cdcdcd' : '#6a6b6c'}
                                 strokeWidth={2.8}
                               />
                             ))}
@@ -481,12 +455,12 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                                   r={isExpectedTip || isDetectedTip ? 9 : 4.5}
                                   fill={
                                     isDetectedTip
-                                      ? '#ef4444'
+                                      ? '#ff6161'
                                       : isExpectedTip
-                                        ? '#10b981'
-                                        : '#e2e8f0'
+                                        ? '#59d499'
+                                        : '#f4f4f6'
                                   }
-                                  stroke="#0d0f12"
+                                  stroke="#07080a"
                                   strokeWidth={2}
                                 />
                               );
@@ -497,25 +471,25 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                     </svg>
                   </div>
                 ) : (
-                  <div className="aspect-[970/420] flex items-center justify-center text-sm text-[#7f8a99]">
+                  <div className="aspect-[970/420] flex items-center justify-center text-sm text-ash">
                     No trajectory frames were buffered for this keystroke
                   </div>
                 )}
 
-                <div className="flex items-center gap-4 text-xs text-[#9aa4b2] mt-2 px-1">
+                <div className="flex items-center gap-4 text-xs text-mute mt-2 px-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-1.5 rounded-xs bg-[#10b981] inline-block" />
+                    <span className="w-2.5 h-1.5 rounded-xs bg-accent inline-block" />
                     Expected finger
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-1.5 rounded-xs bg-[#ef4444] inline-block" />
+                    <span className="w-2.5 h-1.5 rounded-xs bg-danger inline-block" />
                     Detected finger
                   </span>
                 </div>
               </div>
             </>
           ) : (
-            <div className="py-12 border border-dashed border-[#252b34] rounded-lg text-center text-sm text-[#7f8a99]">
+            <div className="py-12 border border-dashed border-hairline rounded-lg text-center text-sm text-ash">
               {summary.hasVision
                 ? 'No wrong-finger mistakes recorded in this run'
                 : 'Enable camera tracking or simulate hands to record skeleton replays'}
@@ -526,10 +500,10 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
 
       {/* Per-finger performance table */}
       <section className="space-y-3">
-        <h2 className="text-base font-semibold text-[#eef1f5]">Per-finger breakdown</h2>
-        <div className="overflow-x-auto border-t border-[#252b34]">
+        <h2 className="text-base font-semibold text-ink">Per-finger breakdown</h2>
+        <div className="overflow-x-auto border-t border-hairline">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[#252b34] text-[#9aa4b2]">
+            <thead className="border-b border-hairline text-mute">
               <tr>
                 <th className="py-3 px-3 font-medium">Finger</th>
                 <th className="py-3 px-3 font-medium text-right">Strikes</th>
@@ -540,7 +514,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                 <th className="py-3 px-3 font-medium text-right">Same-finger bigrams</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#252b34] tabular-nums">
+            <tbody className="divide-y divide-hairline tabular-nums">
               {ALL_FINGERS.map((fId) => {
                 const st = summary.fingerBreakdown[fId];
                 const compliance =
@@ -548,8 +522,8 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                 const avgMs = st.strikes > 0 ? Math.round(st.totalLatencyMs / st.strikes) : 0;
                 const lowScore = st.strikes > 0 && compliance < 85;
                 return (
-                  <tr key={fId} className="hover:bg-[#1c2026] focus-within:bg-[#1c2026]">
-                    <td className="py-3 px-3 text-[#eef1f5]">
+                  <tr key={fId} className="hover:bg-elevated focus-within:bg-elevated">
+                    <td className="py-3 px-3 text-ink">
                       <span className="flex items-center gap-2 font-medium">
                         <span
                           className="w-2.5 h-1.5 rounded-xs inline-block shrink-0"
@@ -558,21 +532,21 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
                         {fId}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-[#eef1f5]">{st.strikes}</td>
-                    <td className="py-3 px-3 text-right text-[#9aa4b2]">
+                    <td className="py-3 px-3 text-right text-ink">{st.strikes}</td>
+                    <td className="py-3 px-3 text-right text-mute">
                       {avgMs > 0 ? `${avgMs} ms` : '—'}
                     </td>
                     <td className="py-3 px-3 text-right">
                       {lowScore ? (
-                        <span className="inline-flex items-center justify-end gap-1 text-[#fca5a5]">
+                        <span className="inline-flex items-center justify-end gap-1 text-danger">
                           <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} />
                           <span>{compliance}%</span>
                         </span>
                       ) : (
-                        <span className="text-[#eef1f5]">{compliance}%</span>
+                        <span className="text-ink">{compliance}%</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-right text-[#9aa4b2]">
+                    <td className="py-3 px-3 text-right text-mute">
                       {st.sfbCount > 0 ? st.sfbCount : '0'}
                     </td>
                   </tr>

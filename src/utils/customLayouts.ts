@@ -834,35 +834,25 @@ export function cloneCustomKeys(keys: CustomKeyDef[]): CustomKeyDef[] {
   return keys.map((k) => ({ ...k, chars: [...k.chars] }));
 }
 
+const EDITOR_PRESET_TEMPLATES: Record<
+  'corne' | 'sofle' | 'ergodox' | 'planck',
+  { presetId: SplitPresetId; isSplit: boolean; name: string }
+> = {
+  corne: { presetId: 'SPLIT_CORNE_42', isSplit: true, name: 'Custom Corne' },
+  sofle: { presetId: 'SPLIT_SOFLE_58', isSplit: true, name: 'Custom Sofle' },
+  ergodox: { presetId: 'SPLIT_ERGODOX_76', isSplit: true, name: 'Custom ErgoDox' },
+  planck: { presetId: 'ORTHO_PLANCK_48', isSplit: false, name: 'Custom Ortho' },
+};
+
 export function getEditorTemplateKeys(
   template: 'corne' | 'sofle' | 'ergodox' | 'planck' | 'blank'
 ): { keys: CustomKeyDef[]; isSplit: boolean; name: string } {
-  if (template === 'corne') {
+  if (template !== 'blank') {
+    const entry = EDITOR_PRESET_TEMPLATES[template];
     return {
-      keys: cloneCustomKeys(SPLIT_PRESET_LAYOUTS.SPLIT_CORNE_42.keys),
-      isSplit: true,
-      name: 'Custom Corne',
-    };
-  }
-  if (template === 'sofle') {
-    return {
-      keys: cloneCustomKeys(SPLIT_PRESET_LAYOUTS.SPLIT_SOFLE_58.keys),
-      isSplit: true,
-      name: 'Custom Sofle',
-    };
-  }
-  if (template === 'ergodox') {
-    return {
-      keys: cloneCustomKeys(SPLIT_PRESET_LAYOUTS.SPLIT_ERGODOX_76.keys),
-      isSplit: true,
-      name: 'Custom ErgoDox',
-    };
-  }
-  if (template === 'planck') {
-    return {
-      keys: cloneCustomKeys(SPLIT_PRESET_LAYOUTS.ORTHO_PLANCK_48.keys),
-      isSplit: false,
-      name: 'Custom Ortho',
+      keys: cloneCustomKeys(SPLIT_PRESET_LAYOUTS[entry.presetId].keys),
+      isSplit: entry.isSplit,
+      name: entry.name,
     };
   }
   return {
@@ -897,40 +887,54 @@ export function standardKeysToCustomKeys(
   }));
 }
 
+function rotateRectCornersU(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rotation?: number
+): Point2D[] {
+  if (!rotation || Math.abs(rotation) < 0.01) {
+    return [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ];
+  }
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const hw = w / 2;
+  const hh = h / 2;
+  return [
+    { dx: -hw, dy: -hh },
+    { dx: hw, dy: -hh },
+    { dx: hw, dy: hh },
+    { dx: -hw, dy: hh },
+  ].map(({ dx, dy }) => ({
+    x: cx + dx * cos - dy * sin,
+    y: cy + dx * sin + dy * cos,
+  }));
+}
+
 function getKeyRotatedBoundsU(k: CustomKeyDef): {
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
 } {
-  if (!k.rotation || Math.abs(k.rotation) < 0.01) {
-    return { minX: k.x, maxX: k.x + k.w, minY: k.y, maxY: k.y + k.h };
-  }
-  const rad = (k.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const cx = k.x + k.w / 2;
-  const cy = k.y + k.h / 2;
-  const hw = k.w / 2;
-  const hh = k.h / 2;
-  const corners = [
-    { dx: -hw, dy: -hh },
-    { dx: hw, dy: -hh },
-    { dx: hw, dy: hh },
-    { dx: -hw, dy: hh },
-  ];
-
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const c of corners) {
-    const px = cx + c.dx * cos - c.dy * sin;
-    const py = cy + c.dx * sin + c.dy * cos;
-    if (px < minX) minX = px;
-    if (px > maxX) maxX = px;
-    if (py < minY) minY = py;
-    if (py > maxY) maxY = py;
+  for (const pt of rotateRectCornersU(k.x, k.y, k.w, k.h, k.rotation)) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.y > maxY) maxY = pt.y;
   }
   return { minX, maxX, minY, maxY };
 }
@@ -990,35 +994,15 @@ export function normalizeCustomKeys(rawKeys: CustomKeyDef[]): {
 }
 
 export function getRotatedKeyCorners(key: KeyDef, scale: LayoutScale): Point2D[] {
-  const xU = key.x * scale.cols;
-  const yU = key.y * scale.rows;
-  const wU = key.w * scale.cols;
-  const hU = key.h * scale.rows;
-  if (!key.rotation || Math.abs(key.rotation) < 0.01) {
-    return [
-      { x: key.x, y: key.y },
-      { x: key.x + key.w, y: key.y },
-      { x: key.x + key.w, y: key.y + key.h },
-      { x: key.x, y: key.y + key.h },
-    ];
-  }
-
-  const cxU = xU + wU / 2;
-  const cyU = yU + hU / 2;
-  const rad = (key.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const hw = wU / 2;
-  const hh = hU / 2;
-
-  return [
-    { dx: -hw, dy: -hh },
-    { dx: hw, dy: -hh },
-    { dx: hw, dy: hh },
-    { dx: -hw, dy: hh },
-  ].map(({ dx, dy }) => ({
-    x: (cxU + dx * cos - dy * sin) / scale.cols,
-    y: (cyU + dx * sin + dy * cos) / scale.rows,
+  return rotateRectCornersU(
+    key.x * scale.cols,
+    key.y * scale.rows,
+    key.w * scale.cols,
+    key.h * scale.rows,
+    key.rotation
+  ).map((pt) => ({
+    x: pt.x / scale.cols,
+    y: pt.y / scale.rows,
   }));
 }
 
@@ -1104,13 +1088,23 @@ export function assignFingersByGeometry(
   const leftRef = leftMain.length > 0 ? leftMain : leftAll;
   const rightRef = rightMain.length > 0 ? rightMain : rightAll;
 
-  const leftMinX = leftRef.reduce((acc, k) => Math.min(acc, k.x + k.w / 2), Infinity);
-  const leftMaxX = leftRef.reduce((acc, k) => Math.max(acc, k.x + k.w / 2), -Infinity);
-  const leftSpan = Math.max(1, Number.isFinite(leftMaxX - leftMinX) ? leftMaxX - leftMinX : 1);
+  const xCenterSpan = (refKeys: CustomKeyDef[]) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const k of refKeys) {
+      const c = k.x + k.w / 2;
+      if (c < min) min = c;
+      if (c > max) max = c;
+    }
+    return {
+      minX: min,
+      maxX: max,
+      span: Math.max(1, Number.isFinite(max - min) ? max - min : 1),
+    };
+  };
 
-  const rightMinX = rightRef.reduce((acc, k) => Math.min(acc, k.x + k.w / 2), Infinity);
-  const rightMaxX = rightRef.reduce((acc, k) => Math.max(acc, k.x + k.w / 2), -Infinity);
-  const rightSpan = Math.max(1, Number.isFinite(rightMaxX - rightMinX) ? rightMaxX - rightMinX : 1);
+  const { maxX: leftMaxX, minX: leftMinX, span: leftSpan } = xCenterSpan(leftRef);
+  const { minX: rightMinX, span: rightSpan } = xCenterSpan(rightRef);
 
   return keys.map((k) => {
     const cx = k.x + k.w / 2;

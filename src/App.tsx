@@ -24,6 +24,7 @@ import type {
   KeyboardGeometryPreset,
   KeyboardLayoutId,
   LanguageCode,
+  LayoutEditorTab,
   SessionSummary,
 } from './types';
 import { computeHomography } from './utils/homography';
@@ -47,6 +48,7 @@ import {
   upsertCustomLayout,
   validateImportedState,
 } from './utils/storage';
+import { downloadJsonFile } from './utils/uiHelpers';
 
 const DRILL_MODES: { id: DrillMode; label: string }[] = [
   { id: '15s', label: '15s' },
@@ -71,7 +73,8 @@ export function App() {
   const [showProgressModal, setShowProgressModal] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showLayoutModal, setShowLayoutModal] = useState(false);
+  const [layoutModalTab, setLayoutModalTab] = useState<LayoutEditorTab | null>(null);
+  const showLayoutModal = layoutModalTab !== null;
   const [showPip, setShowPip] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
   const [zenMode, setZenMode] = useState(false);
@@ -137,7 +140,6 @@ export function App() {
     startCamera,
     stopCamera,
     startDemoMode,
-    stopDemoMode,
     notifyDemoKeystroke,
   } = useHandTracker({
     orientationRef,
@@ -157,7 +159,7 @@ export function App() {
         setShowProgressModal(false);
         setShowCustomModal(false);
         setShowProfileModal(false);
-        setShowLayoutModal(false);
+        setLayoutModalTab(null);
       }
     };
     window.addEventListener('keydown', onEscape);
@@ -322,15 +324,10 @@ export function App() {
   );
 
   const handleExportBackup = () => {
-    const blob = new Blob([JSON.stringify(persisted, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kinetictype-cv-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `kinetictype-cv-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(persisted, null, 2)
+    );
     showToast('success', 'Exported JSON backup');
   };
 
@@ -427,7 +424,7 @@ export function App() {
   const activeLanguage = persisted.drillOptions.language ?? 'en';
 
   return (
-    <div className="min-h-screen bg-[#0d0f12] text-[#eef1f5] flex flex-col">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col">
       <HeaderBar
         isZenActive={isZenActive}
         users={persisted.users}
@@ -436,7 +433,8 @@ export function App() {
         liveRunSec={liveRunSec}
         audioMode={audioMode}
         onChangeLayout={(layout) => updateActiveUser({ layout })}
-        onOpenLayoutEditor={() => setShowLayoutModal(true)}
+        onOpenLayoutEditor={() => setLayoutModalTab('visual')}
+        onOpenImportLayout={() => setLayoutModalTab('import')}
         onSelectUser={(activeUserId) => {
           setPersisted((prev) => ({ ...prev, activeUserId }));
         }}
@@ -451,20 +449,20 @@ export function App() {
 
       {/* Camera setup strip */}
       {trackerStatus !== 'active' && !isZenActive && (
-        <div className="bg-[#14171c] border-b border-[#252b34] px-6 py-3">
+        <div className="bg-surface border-b border-hairline px-6 py-3">
           <div className="max-w-[960px] mx-auto flex flex-wrap items-center justify-between gap-4">
             {trackerStatus === 'loading' ? (
-              <p className="text-sm text-[#9aa4b2] flex items-center gap-2 max-w-[65ch]">
-                <Loader2 className="w-4 h-4 animate-spin text-[#10b981] shrink-0" />
+              <p className="text-sm text-mute flex items-center gap-2 max-w-[65ch]">
+                <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
                 <span>Loading hand-tracking model</span>
               </p>
             ) : trackerError ? (
-              <p className="text-sm text-[#fca5a5] bg-[#2b1518] border border-[#7f1d1d] rounded-lg px-3 py-1.5 flex items-center gap-2 max-w-[65ch]">
+              <p className="text-sm text-danger bg-danger-soft border border-danger-border rounded-lg px-3 py-1.5 flex items-center gap-2 max-w-[65ch]">
                 <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>Keyboard-only mode: {trackerError}</span>
               </p>
             ) : (
-              <p className="text-sm text-[#9aa4b2] max-w-[65ch]">
+              <p className="text-sm text-mute max-w-[65ch]">
                 Keyboard-only mode. Point a camera at your keys to track finger form, or simulate
                 hands.
               </p>
@@ -478,7 +476,7 @@ export function App() {
                   startCamera();
                 }}
                 disabled={trackerStatus === 'loading'}
-                className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] disabled:opacity-50 text-[#041f15] font-medium text-sm"
+                className="btn-primary"
               >
                 Enable camera
               </button>
@@ -489,7 +487,7 @@ export function App() {
                   setShowPip(true);
                   startDemoMode();
                 }}
-                className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium text-sm"
+                className="btn-secondary"
               >
                 Simulate hands
               </button>
@@ -499,7 +497,7 @@ export function App() {
                   e.currentTarget.blur();
                   setShowCalibModal(true);
                 }}
-                className="h-10 px-3 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] text-sm font-medium"
+                className="btn-ghost"
               >
                 Calibrate
               </button>
@@ -530,11 +528,7 @@ export function App() {
                     }
                     resetTest(m.id);
                   }}
-                  className={`h-10 px-3 rounded-lg text-sm font-medium ${
-                    active
-                      ? 'bg-[#0f2922] text-[#86efac]'
-                      : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                  }`}
+                  className={active ? 'btn-tab-active px-3' : 'btn-tab px-3'}
                 >
                   {m.label}
                 </button>
@@ -553,10 +547,10 @@ export function App() {
                     e.currentTarget.blur();
                     handleChangeLanguage(lang);
                   }}
-                  className="h-10 py-1.5 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] max-w-[215px] truncate"
+                  className="field h-10 py-1.5 max-w-[215px] truncate"
                 >
                   {APITUBE_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code} className="bg-[#14171c]">
+                    <option key={lang.code} value={lang.code} className="bg-surface">
                       {lang.name === lang.nativeName
                         ? `${lang.name} (${lang.code})`
                         : `${lang.name} · ${lang.nativeName} (${lang.code})`}
@@ -569,11 +563,9 @@ export function App() {
                     e.currentTarget.blur();
                     toggleDrillOption('includePunctuation');
                   }}
-                  className={`h-10 px-3 rounded-lg border font-medium ${
-                    persisted.drillOptions.includePunctuation
-                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                      : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                  }`}
+                  className={
+                    persisted.drillOptions.includePunctuation ? 'btn-toggle-active' : 'btn-toggle'
+                  }
                 >
                   Punctuation
                 </button>
@@ -583,11 +575,9 @@ export function App() {
                     e.currentTarget.blur();
                     toggleDrillOption('includeNumbers');
                   }}
-                  className={`h-10 px-3 rounded-lg border font-medium ${
-                    persisted.drillOptions.includeNumbers
-                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                      : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                  }`}
+                  className={
+                    persisted.drillOptions.includeNumbers ? 'btn-toggle-active' : 'btn-toggle'
+                  }
                 >
                   Numbers
                 </button>
@@ -601,11 +591,9 @@ export function App() {
                   e.currentTarget.blur();
                   toggleDrillOption('autoIndentCode');
                 }}
-                className={`h-10 px-3 rounded-lg border font-medium ${
-                  persisted.drillOptions.autoIndentCode
-                    ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                    : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                }`}
+                className={
+                  persisted.drillOptions.autoIndentCode ? 'btn-toggle-active' : 'btn-toggle'
+                }
               >
                 Auto-indent
               </button>
@@ -619,24 +607,24 @@ export function App() {
                 e.currentTarget.blur();
                 setPacerWpm(val);
               }}
-              className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] tabular-nums"
+              className="field tabular-nums"
             >
-              <option value={0} className="bg-[#14171c]">
+              <option value={0} className="bg-surface">
                 Pacer: off
               </option>
-              <option value={-1} className="bg-[#14171c]">
+              <option value={-1} className="bg-surface">
                 Pacer: PB ({activeUser.bestWpm || 40})
               </option>
-              <option value={60} className="bg-[#14171c]">
+              <option value={60} className="bg-surface">
                 Pacer: 60 WPM
               </option>
-              <option value={80} className="bg-[#14171c]">
+              <option value={80} className="bg-surface">
                 Pacer: 80 WPM
               </option>
-              <option value={100} className="bg-[#14171c]">
+              <option value={100} className="bg-surface">
                 Pacer: 100 WPM
               </option>
-              <option value={120} className="bg-[#14171c]">
+              <option value={120} className="bg-surface">
                 Pacer: 120 WPM
               </option>
             </select>
@@ -647,11 +635,7 @@ export function App() {
                 e.currentTarget.blur();
                 setZenMode((z) => !z);
               }}
-              className={`h-10 px-3 rounded-lg border font-medium ${
-                zenMode
-                  ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                  : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-              }`}
+              className={zenMode ? 'btn-toggle-active' : 'btn-toggle'}
             >
               Zen
             </button>
@@ -662,7 +646,7 @@ export function App() {
                 e.currentTarget.blur();
                 setShowCalibModal(true);
               }}
-              className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-[#eef1f5] font-medium"
+              className="btn-secondary px-3"
             >
               Calibrate
             </button>
@@ -715,6 +699,7 @@ export function App() {
                 latestFrameRef={latestFrameRef}
                 showTrails={showTrails}
                 onToggleTrails={() => setShowTrails((v) => !v)}
+                onOpenImportLayout={() => setLayoutModalTab('import')}
               />
             </div>
 
@@ -727,7 +712,7 @@ export function App() {
               showPip={showPip}
               onTogglePip={() => setShowPip((v) => !v)}
               onOpenCalibration={() => setShowCalibModal(true)}
-              onStopTracker={isDemoMode ? stopDemoMode : stopCamera}
+              onStopTracker={stopCamera}
               videoRef={videoRef}
               latestFrameRef={latestFrameRef}
               orientation={activeUser.cameraOrientation}
@@ -767,10 +752,11 @@ export function App() {
         latestFrameRef={latestFrameRef}
       />
 
-      {showLayoutModal && (
+      {layoutModalTab !== null && (
         <LayoutEditorModal
-          isOpen={showLayoutModal}
-          onClose={() => setShowLayoutModal(false)}
+          isOpen={true}
+          initialTab={layoutModalTab}
+          onClose={() => setLayoutModalTab(null)}
           activeLayoutId={activeUser.layout}
           activeKeys={keys}
           activeScale={layoutScale}

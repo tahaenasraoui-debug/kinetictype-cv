@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Download, Plus, Trash2, Upload, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Loader2,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import type {
   CalibrationFineTune,
   CalibrationQuad,
@@ -11,6 +20,7 @@ import type {
   HandLandmarkFrame,
   KeyDef,
   KeyboardLayoutId,
+  LayoutEditorTab,
   LayoutScale,
   Point2D,
 } from '../types';
@@ -26,15 +36,24 @@ import {
 } from '../utils/customLayouts';
 import { computeHomography } from '../utils/homography';
 import { detectKeycapsFromGrayscale, rectifySourceToGrayscale } from '../utils/keyboardScanner';
-import { exportCustomLayoutJson, importKeyboardLayout } from '../utils/layoutImporters';
+import {
+  IMPORT_SAMPLES,
+  exportCustomLayoutJson,
+  importKeyboardLayout,
+  normalizeImportUrl,
+} from '../utils/layoutImporters';
 import { ALL_FINGERS, FINGER_COLORS } from '../utils/qwertyLayout';
 import { projectFingertips } from '../utils/sensorFusion';
-import { DEFAULT_QUAD } from '../utils/storage';
-
-type EditorTab = 'visual' | 'import' | 'scan';
+import { DEFAULT_QUAD, cloneQuad } from '../utils/storage';
+import {
+  computeKeyboardSvgHeight,
+  downloadJsonFile,
+  drawOrientedVideoFrame,
+} from '../utils/uiHelpers';
 
 export interface LayoutEditorModalProps {
   isOpen: boolean;
+  initialTab?: LayoutEditorTab;
   onClose: () => void;
   activeLayoutId: KeyboardLayoutId;
   activeKeys: KeyDef[];
@@ -119,10 +138,7 @@ interface MiniLayoutPreviewProps {
 const MiniLayoutPreview: React.FC<MiniLayoutPreviewProps> = ({ keys, ariaLabel }) => {
   const { keys: normKeys, scale } = useMemo(() => normalizeCustomKeys(keys), [keys]);
   const svgW = 720;
-  const svgH = Math.max(
-    160,
-    Math.min(340, Math.round((svgW * scale.rows) / Math.max(1, scale.cols)))
-  );
+  const svgH = computeKeyboardSvgHeight(scale, svgW, 160, 340);
 
   return (
     <svg
@@ -149,8 +165,8 @@ const MiniLayoutPreview: React.FC<MiniLayoutPreviewProps> = ({ keys, ariaLabel }
               width={w}
               height={h}
               rx={4}
-              fill="#1c2026"
-              stroke="#313944"
+              fill="#141517"
+              stroke="#282b2e"
               strokeWidth={1.1}
             />
             <rect
@@ -166,7 +182,7 @@ const MiniLayoutPreview: React.FC<MiniLayoutPreviewProps> = ({ keys, ariaLabel }
               x={cx}
               y={cy + 3.5}
               textAnchor="middle"
-              fill="#cbd5e1"
+              fill="#cdcdcd"
               fontSize={k.label.length > 3 ? '9' : '11'}
               fontFamily="JetBrains Mono, monospace"
             >
@@ -227,8 +243,31 @@ function buildInitialEditorDraft(
   };
 }
 
+function readFileAsText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.readAsText(file);
+  });
+}
+
+function looksLikePhysicalInfoJson(filename: string, text: string): boolean {
+  if (!filename.toLowerCase().endsWith('.json')) return false;
+  if (/info\.json$/i.test(filename)) return true;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const obj = parsed as Record<string, unknown>;
+    return Boolean(obj.layouts && !Array.isArray(obj.layout) && !Array.isArray(obj.layers));
+  } catch {
+    return false;
+  }
+}
+
 export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   isOpen,
+  initialTab = 'visual',
   onClose,
   activeLayoutId,
   activeKeys,
@@ -246,7 +285,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   const [initialDraft] = useState(() =>
     buildInitialEditorDraft(activeLayoutId, customLayouts, activeKeys, activeScale)
   );
-  const [activeTab, setActiveTab] = useState<EditorTab>('visual');
+  const [activeTab, setActiveTab] = useState<LayoutEditorTab>(initialTab);
   const [editingId, setEditingId] = useState<string | null>(initialDraft.editingId);
   const [draftName, setDraftName] = useState(initialDraft.name);
   const [draftSource, setDraftSource] = useState<CustomLayoutSource>(initialDraft.source);
@@ -261,15 +300,16 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   const [secondaryInfoRaw, setSecondaryInfoRaw] = useState('');
   const [secondaryInfoName, setSecondaryInfoName] = useState<string | undefined>(undefined);
   const [reverseRightOverride, setReverseRightOverride] = useState<boolean | undefined>(undefined);
+  const [importLayerIndex, setImportLayerIndex] = useState(0);
+  const [importNameOverride, setImportNameOverride] = useState<string | null>(null);
+  const [importUrl, setImportUrl] = useState('');
+  const [isFetchingUrl, setIsFetchingUrl] = useState(false);
+  const [urlFetchError, setUrlFetchError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   // Scan tab state
   const [scanImageUrl, setScanImageUrl] = useState<string | null>(null);
-  const [scanQuad, setScanQuad] = useState<CalibrationQuad>(() => ({
-    topLeft: { ...DEFAULT_QUAD.topLeft },
-    topRight: { ...DEFAULT_QUAD.topRight },
-    bottomLeft: { ...DEFAULT_QUAD.bottomLeft },
-    bottomRight: { ...DEFAULT_QUAD.bottomRight },
-  }));
+  const [scanQuad, setScanQuad] = useState<CalibrationQuad>(() => cloneQuad(DEFAULT_QUAD));
   const [scanDraggingCorner, setScanDraggingCorner] = useState<keyof CalibrationQuad | null>(null);
   const [scanRowsOpt, setScanRowsOpt] = useState<'auto' | 3 | 4 | 5 | 6>('auto');
   const [scanDetectSplit, setScanDetectSplit] = useState(true);
@@ -459,22 +499,114 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
       filename: importFilename,
       secondaryInfoJson: secondaryInfoRaw || undefined,
       reverseRightHalf: reverseRightOverride,
+      layerIndex: importLayerIndex,
     });
-  }, [importRaw, importFilename, secondaryInfoRaw, reverseRightOverride]);
+  }, [importRaw, importFilename, secondaryInfoRaw, reverseRightOverride, importLayerIndex]);
+
+  const applyPrimaryImportText = useCallback((rawText: string, filename?: string) => {
+    setImportRaw(rawText);
+    setImportFilename(filename);
+    setImportLayerIndex(0);
+    setImportNameOverride(null);
+    setUrlFetchError(null);
+  }, []);
+
+  const handleLoadFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      if (files.length === 1) {
+        const f = files[0];
+        const text = await readFileAsText(f);
+        applyPrimaryImportText(text, f.name);
+        return;
+      }
+
+      const loaded = await Promise.all(
+        files.slice(0, 2).map(async (f) => ({
+          name: f.name,
+          text: await readFileAsText(f),
+        }))
+      );
+      const [first, second] = loaded;
+      const firstIsInfo = looksLikePhysicalInfoJson(first.name, first.text);
+      const secondIsInfo = looksLikePhysicalInfoJson(second.name, second.text);
+
+      if (firstIsInfo && !secondIsInfo) {
+        setSecondaryInfoName(first.name);
+        setSecondaryInfoRaw(first.text);
+        applyPrimaryImportText(second.text, second.name);
+      } else if (secondIsInfo && !firstIsInfo) {
+        setSecondaryInfoName(second.name);
+        setSecondaryInfoRaw(second.text);
+        applyPrimaryImportText(first.text, first.name);
+      } else {
+        applyPrimaryImportText(first.text, first.name);
+      }
+    },
+    [applyPrimaryImportText]
+  );
+
+  const handleFetchUrl = async () => {
+    const normalized = normalizeImportUrl(importUrl);
+    if (!normalized) {
+      setUrlFetchError('Enter a valid http(s) or GitHub file URL.');
+      return;
+    }
+    setIsFetchingUrl(true);
+    setUrlFetchError(null);
+    try {
+      const response = await fetch(normalized);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const text = await response.text();
+      const rawBasename = new URL(normalized).pathname.split('/').pop();
+      applyPrimaryImportText(text, rawBasename || 'imported_keymap');
+    } catch (err) {
+      setUrlFetchError(
+        err instanceof Error
+          ? `Could not fetch file: ${err.message}`
+          : 'Could not fetch file from URL (check CORS or raw link).'
+      );
+    } finally {
+      setIsFetchingUrl(false);
+    }
+  };
 
   const updateSelectedKey = (patch: Partial<CustomKeyDef>) => {
     if (!selectedKeyId) return;
     setDraftKeys((prev) => prev.map((k) => (k.id === selectedKeyId ? { ...k, ...patch } : k)));
   };
 
+  const loadDraftIntoEditor = useCallback(
+    (opts: {
+      id?: string | null;
+      name: string;
+      source?: CustomLayoutSource;
+      isSplit: boolean;
+      keys: CustomKeyDef[];
+      switchToVisual?: boolean;
+    }) => {
+      setEditingId(opts.id ?? null);
+      setDraftName(opts.name);
+      if (opts.source !== undefined) setDraftSource(opts.source);
+      setDraftSplit(opts.isSplit);
+      setDraftKeys(opts.keys);
+      setSelectedKeyId(opts.keys[0]?.id ?? null);
+      if (opts.switchToVisual) setActiveTab('visual');
+    },
+    []
+  );
+
   const handleLoadTemplate = (tpl: string) => {
     if (tpl === 'active') {
-      const converted = standardKeysToCustomKeys(activeKeys, activeScale);
-      setEditingId(null);
-      setDraftName('Custom QWERTY');
-      setDraftSplit(false);
-      setDraftKeys(converted);
-      setSelectedKeyId(converted[0]?.id ?? null);
+      loadDraftIntoEditor({
+        name: 'Custom QWERTY',
+        isSplit: false,
+        keys: standardKeysToCustomKeys(activeKeys, activeScale),
+      });
       return;
     }
     if (
@@ -485,12 +617,12 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
       tpl === 'blank'
     ) {
       const res = getEditorTemplateKeys(tpl);
-      setEditingId(null);
-      setDraftName(res.name);
-      setDraftSource('editor');
-      setDraftSplit(res.isSplit);
-      setDraftKeys(res.keys);
-      setSelectedKeyId(res.keys[0]?.id ?? null);
+      loadDraftIntoEditor({
+        name: res.name,
+        source: 'editor',
+        isSplit: res.isSplit,
+        keys: res.keys,
+      });
     }
   };
 
@@ -560,17 +692,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
     cap.height = video.videoHeight;
     const ctx = cap.getContext('2d');
     if (!ctx) return;
-    ctx.save();
-    if (orientation.flip180) {
-      ctx.translate(cap.width, cap.height);
-      ctx.scale(-1, -1);
-    }
-    if (orientation.mirrorX) {
-      ctx.translate(cap.width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, 0, 0, cap.width, cap.height);
-    ctx.restore();
+    drawOrientedVideoFrame(ctx, video, cap.width, cap.height, orientation);
     setScanImageUrl(cap.toDataURL('image/png'));
     setScanNotice('Captured frame. Drag the 4 corner pins to fit your keyboard outer edges.');
   };
@@ -611,6 +733,30 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   };
 
   const handleSaveAndUse = () => {
+    if (activeTab === 'import') {
+      if (
+        !parsedImportResult ||
+        !parsedImportResult.ok ||
+        parsedImportResult.layout.keys.length === 0
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const chosenName = (importNameOverride ?? parsedImportResult.layout.name).trim();
+      const layout: CustomKeyboardLayout = {
+        id: `custom_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: chosenName || 'Imported layout',
+        source: parsedImportResult.layout.source,
+        isSplit: parsedImportResult.layout.isSplit,
+        keys: cloneCustomKeys(parsedImportResult.layout.keys),
+        createdAt: now,
+        updatedAt: now,
+      };
+      onSaveLayout(layout);
+      onClose();
+      return;
+    }
+
     if (draftKeys.length === 0) return;
     const now = Date.now();
     const layout: CustomKeyboardLayout = {
@@ -629,22 +775,63 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   if (!isOpen) return null;
 
   const isEditingSaved = Boolean(editingId && customLayouts.some((l) => l.id === editingId));
+  const canSaveActiveTab =
+    activeTab === 'import'
+      ? Boolean(parsedImportResult?.ok && parsedImportResult.layout.keys.length > 0)
+      : draftKeys.length > 0;
+
+  const keyGeomFields = selectedKey
+    ? [
+        {
+          label: 'X (u)',
+          value: selectedKey.x,
+          step: 0.25,
+          onChange: (val: number) => updateSelectedKey({ x: val }),
+        },
+        {
+          label: 'Y (u)',
+          value: selectedKey.y,
+          step: 0.25,
+          onChange: (val: number) => updateSelectedKey({ y: val, row: Math.round(val) }),
+        },
+        {
+          label: 'Width',
+          value: selectedKey.w,
+          step: 0.25,
+          min: 0.5,
+          onChange: (val: number) => updateSelectedKey({ w: Math.max(0.5, val || 1) }),
+        },
+        {
+          label: 'Height',
+          value: selectedKey.h,
+          step: 0.25,
+          min: 0.5,
+          onChange: (val: number) => updateSelectedKey({ h: Math.max(0.5, val || 1) }),
+        },
+        {
+          label: 'Angle (°)',
+          value: selectedKey.rotation ?? 0,
+          step: 2,
+          onChange: (val: number) => updateSelectedKey({ rotation: val === 0 ? undefined : val }),
+        },
+      ]
+    : [];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="layout-editor-title"
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      className="modal-backdrop"
     >
-      <div className="bg-[#14171c] border border-[#252b34] rounded-xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
+      <div className="modal-panel max-w-5xl max-h-[90vh] overflow-y-auto space-y-5 border-hairline">
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#252b34] pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-4">
           <div className="space-y-1">
-            <h2 id="layout-editor-title" className="text-lg font-semibold text-[#eef1f5]">
+            <h2 id="layout-editor-title" className="text-lg font-semibold text-ink">
               Layout studio
             </h2>
-            <p className="text-sm text-[#9aa4b2]">
+            <p className="text-sm text-mute">
               Build split or custom keymaps visually, import VIA / Vial / ZMK files, or scan a
               keyboard.
             </p>
@@ -653,14 +840,14 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close layout studio"
-            className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5] flex items-center justify-center"
+            className="btn-icon"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Section Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#252b34] pb-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-hairline pb-3">
           {(
             [
               { id: 'visual', label: 'Visual editor' },
@@ -672,11 +859,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`h-10 px-4 rounded-lg text-sm font-medium ${
-                activeTab === t.id
-                  ? 'bg-[#0f2922] text-[#86efac]'
-                  : 'text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-              }`}
+              className={activeTab === t.id ? 'btn-tab-active px-4' : 'btn-tab px-4'}
             >
               {t.label}
             </button>
@@ -702,20 +885,22 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                         }
                         const found = customLayouts.find((l) => l.id === val);
                         if (found) {
-                          const cloned = cloneCustomKeys(found.keys);
-                          setEditingId(found.id);
-                          setDraftName(found.name);
-                          setDraftSource(found.source);
-                          setDraftSplit(found.isSplit);
-                          setDraftKeys(cloned);
-                          setSelectedKeyId(cloned[0]?.id ?? null);
+                          loadDraftIntoEditor({
+                            id: found.id,
+                            name: found.name,
+                            source: found.source,
+                            isSplit: found.isSplit,
+                            keys: cloneCustomKeys(found.keys),
+                          });
                         }
                       }}
-                      className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5]"
+                      className="field"
                     >
-                      <option value="">New custom draft</option>
+                      <option value="" className="bg-surface">
+                        New custom draft
+                      </option>
                       {customLayouts.map((cl) => (
-                        <option key={cl.id} value={cl.id} className="bg-[#14171c]">
+                        <option key={cl.id} value={cl.id} className="bg-surface">
                           {cl.name} ({cl.keys.length})
                         </option>
                       ))}
@@ -729,7 +914,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                         }}
                         title="Delete saved layout"
                         aria-label="Delete saved layout"
-                        className="h-10 w-10 rounded-lg text-[#9aa4b2] hover:bg-[#2b1518] hover:text-[#fca5a5] flex items-center justify-center"
+                        className="btn-icon hover:bg-danger-soft hover:text-danger"
                       >
                         <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                       </button>
@@ -743,24 +928,34 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   onChange={(e) => {
                     if (e.target.value) handleLoadTemplate(e.target.value);
                   }}
-                  className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5]"
+                  className="field"
                 >
-                  <option value="">Load starter template…</option>
-                  <option value="corne">Corne 42 (split)</option>
-                  <option value="sofle">Sofle 58 (split)</option>
-                  <option value="ergodox">ErgoDox 76 (split)</option>
-                  <option value="planck">Planck 48 (ortho)</option>
-                  <option value="active">Clone active layout</option>
-                  <option value="blank">Minimal 3-key starter</option>
+                  <option value="" className="bg-surface">
+                    Load starter template…
+                  </option>
+                  <option value="corne" className="bg-surface">
+                    Corne 42 (split)
+                  </option>
+                  <option value="sofle" className="bg-surface">
+                    Sofle 58 (split)
+                  </option>
+                  <option value="ergodox" className="bg-surface">
+                    ErgoDox 76 (split)
+                  </option>
+                  <option value="planck" className="bg-surface">
+                    Planck 48 (ortho)
+                  </option>
+                  <option value="active" className="bg-surface">
+                    Clone active layout
+                  </option>
+                  <option value="blank" className="bg-surface">
+                    Minimal 3-key starter
+                  </option>
                 </select>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleApplySplitGap}
-                  className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5]"
-                >
+                <button type="button" onClick={handleApplySplitGap} className="btn-secondary px-3">
                   Add split gap (+1u)
                 </button>
                 <button
@@ -768,11 +963,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   onClick={() =>
                     setCaptureMode((m) => (m === 'sequential' ? 'none' : 'sequential'))
                   }
-                  className={`h-10 px-3 rounded-lg border text-sm font-medium ${
-                    captureMode === 'sequential'
-                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                      : 'bg-transparent border-[#3a4350] text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]'
-                  }`}
+                  className={captureMode === 'sequential' ? 'btn-toggle-active' : 'btn-toggle'}
                 >
                   {captureMode === 'sequential'
                     ? 'Capturing sequence (Esc stops)'
@@ -790,16 +981,13 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       createdAt: Date.now(),
                       updatedAt: Date.now(),
                     });
-                    const blob = new Blob([json], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `${draftName.toLowerCase().replace(/\s+/g, '-') || 'custom-layout'}.json`;
-                    a.click();
-                    URL.revokeObjectURL(url);
+                    downloadJsonFile(
+                      `${draftName.toLowerCase().replace(/\s+/g, '-') || 'custom-layout'}.json`,
+                      json
+                    );
                   }}
                   title="Download custom layout JSON"
-                  className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5] flex items-center gap-1.5"
+                  className="btn-secondary px-3 gap-1.5"
                 >
                   <Download className="w-4 h-4" strokeWidth={1.75} />
                   <span>Export JSON</span>
@@ -810,7 +998,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
             {/* Interactive SVG Canvas + Fixed-Width Inspector Sidebar */}
             <div className="flex flex-col lg:flex-row gap-6 items-start">
               <div className="flex-1 min-w-0 w-full space-y-2">
-                <div className="bg-[#0d0f12] border border-[#252b34] rounded-lg p-3">
+                <div className="bg-canvas border border-hairline rounded-lg p-3">
                   <svg
                     ref={svgRef}
                     viewBox={`0 0 ${editorBounds.svgW} ${editorBounds.svgH}`}
@@ -856,8 +1044,8 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                             width={w}
                             height={h}
                             rx={5}
-                            fill={isSel ? '#0f2922' : '#1c2026'}
-                            stroke={isSel ? '#10b981' : '#313944'}
+                            fill={isSel ? '#0e261c' : '#141517'}
+                            stroke={isSel ? '#59d499' : '#282b2e'}
                             strokeWidth={isSel ? 2.2 : 1.1}
                           />
                           <rect
@@ -872,7 +1060,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                             x={cx}
                             y={cy + 4}
                             textAnchor="middle"
-                            fill={isSel ? '#eef1f5' : '#cbd5e1'}
+                            fill={isSel ? '#f4f4f6' : '#cdcdcd'}
                             fontSize={k.label.length > 3 ? '9' : '11'}
                             fontFamily="JetBrains Mono, monospace"
                           >
@@ -883,47 +1071,46 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                     })}
                   </svg>
                 </div>
-                <p className="text-xs text-[#9aa4b2]">
+                <p className="text-xs text-mute">
                   Click a keycap to edit or drag it onto the 0.25u grid. Keycaps snap cleanly across
                   split halves.
                 </p>
               </div>
 
               {/* Fixed-width right sidebar inspector */}
-              <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-[#252b34] pt-4 lg:pt-0 lg:pl-5 space-y-4 text-sm">
+              <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-hairline pt-4 lg:pt-0 lg:pl-5 space-y-4 text-sm">
                 <div className="space-y-3">
                   <label className="block space-y-1">
-                    <span className="text-xs text-[#9aa4b2]">Layout name</span>
+                    <span className="text-xs text-mute">Layout name</span>
                     <input
                       type="text"
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
-                      className="w-full h-10 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
+                      className="field w-full"
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-sm text-[#9aa4b2] cursor-pointer">
+                  <label className="flex items-center gap-2 text-sm text-mute cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draftSplit}
                       onChange={(e) => setDraftSplit(e.target.checked)}
-                      className="accent-emerald-500"
                     />
                     <span>Split keyboard geometry</span>
                   </label>
                 </div>
 
                 {selectedKey ? (
-                  <div className="border-t border-[#252b34] pt-4 space-y-3">
+                  <div className="border-t border-hairline pt-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#eef1f5]">Selected key</span>
+                      <span className="font-medium text-ink">Selected key</span>
                       <button
                         type="button"
                         onClick={() => setCaptureMode((m) => (m === 'single' ? 'none' : 'single'))}
-                        className={`h-8 px-2.5 rounded-md border text-xs font-medium ${
+                        className={
                           captureMode === 'single'
-                            ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                            : 'bg-[#1c2026] border-[#3a4350] text-[#eef1f5]'
-                        }`}
+                            ? 'btn-toggle-active h-8 px-2.5 text-xs rounded-md'
+                            : 'btn-secondary h-8 px-2.5 text-xs rounded-md'
+                        }
                       >
                         {captureMode === 'single' ? 'Press key…' : 'Capture key'}
                       </button>
@@ -931,27 +1118,27 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Label</span>
+                        <span className="text-xs text-mute">Label</span>
                         <input
                           type="text"
                           value={selectedKey.label}
                           onChange={(e) => updateSelectedKey({ label: e.target.value })}
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5] font-mono"
+                          className="field w-full px-2.5 font-mono"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Event code</span>
+                        <span className="text-xs text-mute">Event code</span>
                         <input
                           type="text"
                           value={selectedKey.code}
                           onChange={(e) => updateSelectedKey({ code: e.target.value })}
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5] font-mono text-xs"
+                          className="field w-full px-2.5 font-mono text-xs"
                         />
                       </label>
                     </div>
 
                     <label className="block space-y-1">
-                      <span className="text-xs text-[#9aa4b2]">Characters (comma separated)</span>
+                      <span className="text-xs text-mute">Characters (comma separated)</span>
                       <input
                         type="text"
                         value={formatCharsInput(selectedKey.chars)}
@@ -959,19 +1146,19 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                           updateSelectedKey({ chars: parseCharsInput(e.target.value) })
                         }
                         placeholder="e.g. f,F or space"
-                        className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5] font-mono text-xs"
+                        className="field w-full px-2.5 font-mono text-xs"
                       />
                     </label>
 
                     <label className="block space-y-1">
-                      <span className="text-xs text-[#9aa4b2]">Assigned finger</span>
+                      <span className="text-xs text-mute">Assigned finger</span>
                       <select
                         value={selectedKey.finger}
                         onChange={(e) => updateSelectedKey({ finger: e.target.value as FingerId })}
-                        className="w-full min-h-10 py-2 leading-6 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
+                        className="field w-full px-2.5"
                       >
                         {ALL_FINGERS.map((f) => (
-                          <option key={f} value={f} className="bg-[#14171c]">
+                          <option key={f} value={f} className="bg-surface">
                             {f}
                           </option>
                         ))}
@@ -979,74 +1166,24 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                     </label>
 
                     <div className="grid grid-cols-2 gap-2 tabular-nums">
-                      <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">X (u)</span>
-                        <input
-                          type="number"
-                          step={0.25}
-                          value={selectedKey.x}
-                          onChange={(e) => updateSelectedKey({ x: Number(e.target.value) || 0 })}
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Y (u)</span>
-                        <input
-                          type="number"
-                          step={0.25}
-                          value={selectedKey.y}
-                          onChange={(e) => {
-                            const val = Number(e.target.value) || 0;
-                            updateSelectedKey({ y: val, row: Math.round(val) });
-                          }}
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Width</span>
-                        <input
-                          type="number"
-                          step={0.25}
-                          min={0.5}
-                          value={selectedKey.w}
-                          onChange={(e) =>
-                            updateSelectedKey({ w: Math.max(0.5, Number(e.target.value) || 1) })
-                          }
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Height</span>
-                        <input
-                          type="number"
-                          step={0.25}
-                          min={0.5}
-                          value={selectedKey.h}
-                          onChange={(e) =>
-                            updateSelectedKey({ h: Math.max(0.5, Number(e.target.value) || 1) })
-                          }
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-xs text-[#9aa4b2]">Angle (°)</span>
-                        <input
-                          type="number"
-                          step={2}
-                          value={selectedKey.rotation ?? 0}
-                          onChange={(e) => {
-                            const r = Number(e.target.value) || 0;
-                            updateSelectedKey({ rotation: r === 0 ? undefined : r });
-                          }}
-                          className="w-full h-10 px-2.5 rounded-lg bg-[#1c2026] border border-[#3a4350] text-[#eef1f5]"
-                        />
-                      </label>
-                      <label className="flex items-center gap-2 pt-5 text-xs text-[#9aa4b2] cursor-pointer">
+                      {keyGeomFields.map((gf) => (
+                        <label key={gf.label} className="space-y-1">
+                          <span className="text-xs text-mute">{gf.label}</span>
+                          <input
+                            type="number"
+                            step={gf.step}
+                            min={gf.min}
+                            value={gf.value}
+                            onChange={(e) => gf.onChange(Number(e.target.value) || 0)}
+                            className="field w-full px-2.5"
+                          />
+                        </label>
+                      ))}
+                      <label className="flex items-center gap-2 pt-5 text-xs text-mute cursor-pointer">
                         <input
                           type="checkbox"
                           checked={Boolean(selectedKey.isHoming)}
                           onChange={(e) => updateSelectedKey({ isHoming: e.target.checked })}
-                          className="accent-emerald-500"
                         />
                         <span>Homing key</span>
                       </label>
@@ -1056,7 +1193,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       <button
                         type="button"
                         onClick={handleAddKey}
-                        className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-xs font-medium text-[#eef1f5] flex items-center gap-1"
+                        className="btn-secondary px-3 text-xs gap-1"
                       >
                         <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
                         Add
@@ -1064,7 +1201,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       <button
                         type="button"
                         onClick={handleDuplicateKey}
-                        className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-xs font-medium text-[#eef1f5]"
+                        className="btn-secondary px-3 text-xs"
                       >
                         Duplicate
                       </button>
@@ -1072,14 +1209,14 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                         type="button"
                         onClick={handleDeleteKey}
                         disabled={draftKeys.length <= 1}
-                        className="h-10 px-3 rounded-lg text-xs font-medium text-[#fca5a5] hover:bg-[#2b1518] disabled:opacity-40"
+                        className="btn-ghost px-3 text-xs text-danger hover:bg-danger-soft hover:text-danger"
                       >
                         Delete
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-[#9aa4b2]">Select a keycap on the canvas to edit.</p>
+                  <p className="text-xs text-mute">Select a keycap on the canvas to edit.</p>
                 )}
               </aside>
             </div>
@@ -1091,26 +1228,24 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <label className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5] inline-flex items-center gap-2 cursor-pointer">
+                <label className="btn-secondary px-4 cursor-pointer">
                   <Upload className="w-4 h-4" strokeWidth={1.75} />
                   <span>Upload VIA / .vil / .keymap</span>
                   <input
                     type="file"
-                    accept=".json,.vil,.keymap,.txt"
+                    multiple
+                    accept=".json,.vil,.keymap,.dtsi,.txt"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      setImportFilename(f.name);
-                      const reader = new FileReader();
-                      reader.onload = () => setImportRaw(String(reader.result ?? ''));
-                      reader.readAsText(f);
+                      if (e.target.files?.length) {
+                        void handleLoadFiles(e.target.files);
+                      }
                       e.target.value = '';
                     }}
                     className="hidden"
                   />
                 </label>
 
-                <label className="h-10 px-3 rounded-lg border border-[#3a4350] hover:bg-[#1c2026] text-sm text-[#9aa4b2] hover:text-[#eef1f5] inline-flex items-center gap-2 cursor-pointer">
+                <label className="btn-toggle cursor-pointer">
                   <span>
                     {secondaryInfoName
                       ? `info.json: ${secondaryInfoName}`
@@ -1123,47 +1258,127 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       const f = e.target.files?.[0];
                       if (!f) return;
                       setSecondaryInfoName(f.name);
-                      const reader = new FileReader();
-                      reader.onload = () => setSecondaryInfoRaw(String(reader.result ?? ''));
-                      reader.readAsText(f);
+                      void readFileAsText(f).then((text) => setSecondaryInfoRaw(text));
                       e.target.value = '';
                     }}
                     className="hidden"
                   />
                 </label>
+
+                {importRaw.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => applyPrimaryImportText('', undefined)}
+                    className="btn-ghost"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
 
-              <label className="flex items-center gap-2 text-sm text-[#9aa4b2] cursor-pointer">
+              <label className="flex items-center gap-2 text-sm text-mute cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(reverseRightOverride)}
                   onChange={(e) => setReverseRightOverride(e.target.checked ? true : undefined)}
-                  className="accent-emerald-500"
                 />
                 <span>Force reverse right half (.vil)</span>
               </label>
             </div>
 
-            <textarea
-              aria-label="Paste VIA, Vial, KLE JSON, or ZMK keymap"
-              rows={7}
-              value={importRaw}
-              onChange={(e) => setImportRaw(e.target.value)}
-              placeholder="Paste VIA definition/backup JSON, Vial .vil, Keyboard Layout Editor JSON, QMK info.json, or a ZMK .keymap bindings block..."
-              className="w-full p-3 rounded-lg bg-[#0d0f12] border border-[#3a4350] text-sm font-mono text-[#eef1f5] focus:outline-none focus:border-[#10b981]"
-            />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleFetchUrl();
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="url"
+                aria-label="Import from URL or GitHub link"
+                value={importUrl}
+                onChange={(e) => {
+                  setImportUrl(e.target.value);
+                  if (urlFetchError) setUrlFetchError(null);
+                }}
+                placeholder="https://github.com/user/zmk-config/blob/main/config/corne.keymap"
+                className="field flex-1 min-w-[240px] bg-canvas"
+              />
+              <button
+                type="submit"
+                disabled={isFetchingUrl || !importUrl.trim()}
+                className="btn-secondary px-4"
+              >
+                {isFetchingUrl && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isFetchingUrl ? 'Fetching…' : 'Fetch'}</span>
+              </button>
+            </form>
+
+            {urlFetchError && (
+              <div className="p-3 rounded-lg bg-danger-soft border border-danger-border text-sm text-danger flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>{urlFetchError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(['via', 'vial', 'zmk'] as const).map((sampleKey) => {
+                const sample = IMPORT_SAMPLES[sampleKey];
+                return (
+                  <button
+                    key={sampleKey}
+                    type="button"
+                    onClick={() => applyPrimaryImportText(sample.content, sample.filename)}
+                    className="btn-toggle"
+                  >
+                    {sample.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(true);
+              }}
+              onDragLeave={() => setIsDraggingFile(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(false);
+                if (e.dataTransfer.files?.length) {
+                  void handleLoadFiles(e.dataTransfer.files);
+                }
+              }}
+              className={`rounded-lg border transition-colors ${
+                isDraggingFile ? 'border-accent' : 'border-transparent'
+              }`}
+            >
+              <textarea
+                aria-label="Paste VIA, Vial, KLE JSON, or ZMK keymap"
+                rows={7}
+                value={importRaw}
+                onChange={(e) => {
+                  setImportRaw(e.target.value);
+                  setImportLayerIndex(0);
+                  setImportNameOverride(null);
+                }}
+                placeholder="Paste or drop VIA definition/backup JSON, Vial .vil, Keyboard Layout Editor JSON, QMK info.json, or ZMK .keymap..."
+                className="field w-full p-3 bg-canvas font-mono block"
+              />
+            </div>
 
             {parsedImportResult && !parsedImportResult.ok && (
-              <div className="p-3 rounded-lg bg-[#2b1518] border border-[#7f1d1d] text-sm text-[#fca5a5] flex items-center gap-2">
+              <div className="p-3 rounded-lg bg-danger-soft border border-danger-border text-sm text-danger flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>{parsedImportResult.error}</span>
               </div>
             )}
 
             {parsedImportResult && parsedImportResult.ok && (
-              <div className="space-y-3 border-t border-[#252b34] pt-4">
+              <div className="space-y-3 border-t border-hairline pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-sm text-[#86efac] flex items-center gap-2 tabular-nums">
+                  <div className="text-sm text-accent flex items-center gap-2 tabular-nums">
                     <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                     <span>
                       Parsed {parsedImportResult.detectedFormat.toUpperCase()} layout ·{' '}
@@ -1171,30 +1386,58 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       {parsedImportResult.layout.isSplit ? ' · Split' : ''}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const l = parsedImportResult.layout;
-                      const cloned = cloneCustomKeys(l.keys);
-                      setEditingId(null);
-                      setDraftName(l.name);
-                      setDraftSource(l.source);
-                      setDraftSplit(l.isSplit);
-                      setDraftKeys(cloned);
-                      setSelectedKeyId(cloned[0]?.id ?? null);
-                      setActiveTab('visual');
-                    }}
-                    className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
-                  >
-                    Load into visual editor
-                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="Imported layout name"
+                      value={importNameOverride ?? parsedImportResult.layout.name}
+                      onChange={(e) => setImportNameOverride(e.target.value)}
+                      placeholder="Layout name"
+                      className="field w-48"
+                    />
+
+                    {parsedImportResult.layerCount > 1 && (
+                      <select
+                        aria-label="Import layer"
+                        value={parsedImportResult.selectedLayerIndex}
+                        onChange={(e) => setImportLayerIndex(Number(e.target.value))}
+                        className="field tabular-nums"
+                      >
+                        {parsedImportResult.layerNames.map((name, idx) => (
+                          <option key={idx} value={idx} className="bg-surface">
+                            {name.toLowerCase().startsWith('layer ')
+                              ? name
+                              : `Layer ${idx}: ${name}`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const l = parsedImportResult.layout;
+                        loadDraftIntoEditor({
+                          name: (importNameOverride ?? l.name).trim() || l.name,
+                          source: l.source,
+                          isSplit: l.isSplit,
+                          keys: cloneCustomKeys(l.keys),
+                          switchToVisual: true,
+                        });
+                      }}
+                      className="btn-secondary px-4"
+                    >
+                      Load into visual editor
+                    </button>
+                  </div>
                 </div>
 
                 {parsedImportResult.warnings.length > 0 && (
-                  <p className="text-xs text-[#9aa4b2]">{parsedImportResult.warnings.join(' ')}</p>
+                  <p className="text-xs text-mute">{parsedImportResult.warnings.join(' ')}</p>
                 )}
 
-                <div className="bg-[#0d0f12] border border-[#252b34] rounded-lg p-3">
+                <div className="bg-canvas border border-hairline rounded-lg p-3">
                   <MiniLayoutPreview
                     keys={parsedImportResult.layout.keys}
                     ariaLabel="Imported keyboard layout preview"
@@ -1212,11 +1455,11 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
               <button
                 type="button"
                 onClick={handleCaptureCameraFrame}
-                className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
+                className="btn-secondary px-4"
               >
                 Capture camera frame
               </button>
-              <label className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5] inline-flex items-center gap-2 cursor-pointer">
+              <label className="btn-secondary px-4 cursor-pointer">
                 <Upload className="w-4 h-4" strokeWidth={1.75} />
                 <span>Upload keyboard photo</span>
                 <input
@@ -1238,26 +1481,35 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   const val = e.target.value;
                   setScanRowsOpt(val === 'auto' ? 'auto' : (Number(val) as 3 | 4 | 5 | 6));
                 }}
-                className="min-h-10 py-2 leading-6 px-3 rounded-lg bg-[#1c2026] border border-[#3a4350] text-sm text-[#eef1f5]"
+                className="field"
               >
-                <option value="auto">Rows: Auto</option>
-                <option value="3">3 rows (30%/40%)</option>
-                <option value="4">4 rows (40%/Ortho)</option>
-                <option value="5">5 rows (60%/65%)</option>
-                <option value="6">6 rows (75%/TKL)</option>
+                <option value="auto" className="bg-surface">
+                  Rows: Auto
+                </option>
+                <option value="3" className="bg-surface">
+                  3 rows (30%/40%)
+                </option>
+                <option value="4" className="bg-surface">
+                  4 rows (40%/Ortho)
+                </option>
+                <option value="5" className="bg-surface">
+                  5 rows (60%/65%)
+                </option>
+                <option value="6" className="bg-surface">
+                  6 rows (75%/TKL)
+                </option>
               </select>
 
-              <label className="flex items-center gap-2 text-sm text-[#9aa4b2] cursor-pointer">
+              <label className="flex items-center gap-2 text-sm text-mute cursor-pointer">
                 <input
                   type="checkbox"
                   checked={scanDetectSplit}
                   onChange={(e) => setScanDetectSplit(e.target.checked)}
-                  className="accent-emerald-500"
                 />
                 <span>Detect split gap</span>
               </label>
 
-              <label className="flex items-center gap-2 text-xs text-[#9aa4b2]">
+              <label className="flex items-center gap-2 text-xs text-mute">
                 <span>Sensitivity</span>
                 <input
                   type="range"
@@ -1266,7 +1518,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   step={0.05}
                   value={scanSensitivity}
                   onChange={(e) => setScanSensitivity(parseFloat(e.target.value))}
-                  className="w-24 accent-emerald-500"
+                  className="w-24"
                 />
               </label>
 
@@ -1274,14 +1526,14 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDetectKeysFromPhoto}
-                  className="h-10 px-4 rounded-lg bg-[#0f2922] border border-[#10b981] text-[#86efac] text-sm font-medium"
+                  className="btn-toggle-active px-4"
                 >
                   Detect keys
                 </button>
               )}
             </div>
 
-            {scanNotice && <p className="text-sm text-[#9aa4b2]">{scanNotice}</p>}
+            {scanNotice && <p className="text-sm text-mute">{scanNotice}</p>}
 
             {scanImageUrl && (
               <div
@@ -1295,7 +1547,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                 }}
                 onPointerUp={() => setScanDraggingCorner(null)}
                 onPointerLeave={() => setScanDraggingCorner(null)}
-                className="relative max-w-[600px] mx-auto aspect-video bg-[#0d0f12] border border-[#252b34] rounded-lg overflow-hidden select-none touch-none"
+                className="relative max-w-[600px] mx-auto aspect-video bg-canvas border border-hairline rounded-lg overflow-hidden select-none touch-none"
               >
                 <img
                   ref={scanImgRef}
@@ -1315,8 +1567,8 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       `${scanQuad.bottomRight.x * 100},${scanQuad.bottomRight.y * 100}`,
                       `${scanQuad.bottomLeft.x * 100},${scanQuad.bottomLeft.y * 100}`,
                     ].join(' ')}
-                    fill="rgba(16, 185, 129, 0.08)"
-                    stroke="#10b981"
+                    fill="rgba(89, 212, 153, 0.08)"
+                    stroke="#59d499"
                     strokeWidth="0.6"
                   />
                 </svg>
@@ -1332,7 +1584,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                       }}
                       aria-label={`Scan corner ${corner}`}
                       style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#10b981] border-2 border-[#0d0f12] cursor-grab"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-accent border-2 border-canvas cursor-grab"
                     />
                   );
                 })}
@@ -1340,10 +1592,10 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
             )}
 
             {/* Live fingertip tap scan */}
-            <div className="border-t border-[#252b34] pt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="border-t border-hairline pt-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
-                <div className="text-sm font-medium text-[#eef1f5]">Fingertip tap scan</div>
-                <p className="text-xs text-[#9aa4b2]">
+                <div className="text-sm font-medium text-ink">Fingertip tap scan</div>
+                <p className="text-xs text-mute">
                   While camera tracking or simulated hands is running, record each physical keypress
                   at your projected fingertip coordinates.
                 </p>
@@ -1352,11 +1604,7 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setRecordingTaps((r) => !r)}
-                  className={`h-10 px-4 rounded-lg border text-sm font-medium ${
-                    recordingTaps
-                      ? 'bg-[#0f2922] border-[#10b981] text-[#86efac]'
-                      : 'bg-[#1c2026] border-[#3a4350] text-[#eef1f5]'
-                  }`}
+                  className={recordingTaps ? 'btn-toggle-active px-4' : 'btn-secondary px-4'}
                 >
                   {recordingTaps
                     ? `Recording taps (${tappedKeys.length})`
@@ -1367,17 +1615,16 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                     type="button"
                     onClick={() => {
                       const withFingers = assignFingersByGeometry(tappedKeys);
-                      const split = detectSplitGapCenter(withFingers).isSplit;
-                      setEditingId(null);
-                      setDraftName('Tapped scan layout');
-                      setDraftSource('scan');
-                      setDraftSplit(split);
-                      setDraftKeys(withFingers);
-                      setSelectedKeyId(withFingers[0]?.id ?? null);
+                      loadDraftIntoEditor({
+                        name: 'Tapped scan layout',
+                        source: 'scan',
+                        isSplit: detectSplitGapCenter(withFingers).isSplit,
+                        keys: withFingers,
+                        switchToVisual: true,
+                      });
                       setRecordingTaps(false);
-                      setActiveTab('visual');
                     }}
-                    className="h-10 px-3 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm text-[#eef1f5]"
+                    className="btn-secondary px-3"
                   >
                     Use {tappedKeys.length} tapped keys
                   </button>
@@ -1386,32 +1633,29 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
             </div>
 
             {scannedResult && scannedResult.keys.length > 0 && (
-              <div className="space-y-3 border-t border-[#252b34] pt-4">
+              <div className="space-y-3 border-t border-hairline pt-4">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-[#eef1f5] tabular-nums">
+                  <span className="text-sm text-ink tabular-nums">
                     Scanned grid: {scannedResult.keys.length} keys
                     {scannedResult.isSplit ? ' · Split' : ''}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
-                      const cloned = cloneCustomKeys(scannedResult.keys);
-                      setEditingId(null);
-                      setDraftName(
-                        scannedResult.isSplit ? 'Scanned split keyboard' : 'Scanned keyboard'
-                      );
-                      setDraftSource('scan');
-                      setDraftSplit(scannedResult.isSplit);
-                      setDraftKeys(cloned);
-                      setSelectedKeyId(cloned[0]?.id ?? null);
-                      setActiveTab('visual');
+                      loadDraftIntoEditor({
+                        name: scannedResult.isSplit ? 'Scanned split keyboard' : 'Scanned keyboard',
+                        source: 'scan',
+                        isSplit: scannedResult.isSplit,
+                        keys: cloneCustomKeys(scannedResult.keys),
+                        switchToVisual: true,
+                      });
                     }}
-                    className="h-10 px-4 rounded-lg bg-[#1c2026] hover:bg-[#252b34] border border-[#3a4350] text-sm font-medium text-[#eef1f5]"
+                    className="btn-secondary px-4"
                   >
                     Load scanned keys into editor
                   </button>
                 </div>
-                <div className="bg-[#0d0f12] border border-[#252b34] rounded-lg p-3">
+                <div className="bg-canvas border border-hairline rounded-lg p-3">
                   <MiniLayoutPreview
                     keys={scannedResult.keys}
                     ariaLabel="Scanned keyboard preview"
@@ -1423,23 +1667,23 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
         )}
 
         {/* Footer CTA */}
-        <div className="border-t border-[#252b34] pt-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm text-[#9aa4b2] tabular-nums">
-            {draftKeys.length} keys{draftSplit ? ' · Split' : ''}
+        <div className="border-t border-hairline pt-4 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm text-mute tabular-nums">
+            {activeTab === 'import'
+              ? parsedImportResult?.ok
+                ? `${parsedImportResult.layout.keys.length} keys${parsedImportResult.layout.isSplit ? ' · Split' : ''} · ${parsedImportResult.detectedFormat.toUpperCase()}`
+                : 'Upload, paste, or fetch a VIA, Vial, or ZMK file'
+              : `${draftKeys.length} keys${draftSplit ? ' · Split' : ''}`}
           </span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-10 px-4 rounded-lg text-sm font-medium text-[#9aa4b2] hover:bg-[#1c2026] hover:text-[#eef1f5]"
-            >
+            <button type="button" onClick={onClose} className="btn-ghost px-4">
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSaveAndUse}
-              disabled={draftKeys.length === 0}
-              className="h-10 px-4 rounded-lg bg-[#10b981] hover:bg-[#34d399] disabled:opacity-50 text-[#041f15] font-medium text-sm"
+              disabled={!canSaveActiveTab}
+              className="btn-primary"
             >
               Save &amp; use layout
             </button>

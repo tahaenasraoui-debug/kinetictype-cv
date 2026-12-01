@@ -29,15 +29,27 @@ export interface ComputeSessionSummaryOutput {
   updatedWeakBigrams: Record<string, number>;
 }
 
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
 function decayWeaknessMap(prev: Record<string, number>): Record<string, number> {
   const next: Record<string, number> = {};
   for (const [key, val] of Object.entries(prev)) {
-    const decayed = Math.round((val * 0.85 - 0.15) * 100) / 100;
+    const decayed = round2(val * 0.85 - 0.15);
     if (decayed >= 0.2) {
       next[key] = decayed;
     }
   }
   return next;
+}
+
+function updateWeakness(map: Record<string, number>, key: string, penalize: boolean): void {
+  if (penalize) {
+    map[key] = round2((map[key] ?? 0) + 1.5);
+  } else if (map[key] !== undefined) {
+    const cooled = round2(map[key] - 0.1);
+    if (cooled < 0.2) delete map[key];
+    else map[key] = cooled;
+  }
 }
 
 export function computeSessionSummary(
@@ -233,26 +245,14 @@ export function computeSessionSummary(
     const ch = r.expectedChar.toLowerCase();
     const hasMistake = !r.isCharCorrect || (r.hasVision && !r.isFingerCorrect);
     if (/[a-z]/.test(ch)) {
-      if (hasMistake) {
-        updatedWeakChars[ch] = Math.round(((updatedWeakChars[ch] ?? 0) + 1.5) * 100) / 100;
-      } else if (updatedWeakChars[ch] !== undefined) {
-        const cooled = Math.round((updatedWeakChars[ch] - 0.1) * 100) / 100;
-        if (cooled < 0.2) delete updatedWeakChars[ch];
-        else updatedWeakChars[ch] = cooled;
-      }
+      updateWeakness(updatedWeakChars, ch, hasMistake);
     }
 
     if (idx > 0) {
       const bg = (rawRecords[idx - 1].expectedChar + r.expectedChar).toLowerCase();
       if (/^[a-z]{2}$/.test(bg)) {
         const isSlowBigram = r.interKeyMs > Math.max(320, meanLat * 1.65);
-        if (hasMistake || isSlowBigram) {
-          updatedWeakBigrams[bg] = Math.round(((updatedWeakBigrams[bg] ?? 0) + 1.5) * 100) / 100;
-        } else if (updatedWeakBigrams[bg] !== undefined) {
-          const cooled = Math.round((updatedWeakBigrams[bg] - 0.1) * 100) / 100;
-          if (cooled < 0.2) delete updatedWeakBigrams[bg];
-          else updatedWeakBigrams[bg] = cooled;
-        }
+        updateWeakness(updatedWeakBigrams, bg, hasMistake || isSlowBigram);
       }
     }
   });

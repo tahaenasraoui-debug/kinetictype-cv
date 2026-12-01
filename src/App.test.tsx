@@ -182,4 +182,40 @@ describe('KineticType CV App integration', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(layoutSelect.options[layoutSelect.selectedIndex].textContent).toBe('My ZMK Split');
   });
+
+  it('opens VIA/Vial/ZMK import directly from main button and layout dropdown and saves without detour', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const layoutSelect = screen.getByLabelText('Keyboard Layout') as HTMLSelectElement;
+
+    // 1. Visible button on VirtualKeyboard opens Layout studio directly on the Import tab
+    await user.click(screen.getByRole('button', { name: 'Import VIA/Vial/ZMK' }));
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByLabelText(/Paste VIA, Vial, KLE JSON, or ZMK keymap/i)).toBeInTheDocument();
+
+    // Load ZMK sample, switch to Layer 1, rename, and save directly without Load into visual editor
+    await user.click(screen.getByRole('button', { name: /Try ZMK \.keymap sample/i }));
+    const layerSelect = screen.getByLabelText(/Import layer/i) as HTMLSelectElement;
+    expect(layerSelect.options).toHaveLength(2);
+    await user.selectOptions(layerSelect, '1');
+    expect(layerSelect.value).toBe('1');
+
+    const importedNameInput = screen.getByLabelText(/Imported layout name/i);
+    fireEvent.change(importedNameInput, { target: { value: 'Corne Lower ZMK' } });
+    await user.click(screen.getByRole('button', { name: /Save & use layout/i }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(layoutSelect.options[layoutSelect.selectedIndex].textContent).toBe('Corne Lower ZMK');
+    const savedLayoutId = layoutSelect.value;
+
+    // 2. Selecting "Import VIA / Vial / ZMK…" from the Keyboard Layout dropdown opens Import tab directly
+    await user.selectOptions(layoutSelect, '__IMPORT_LAYOUT__');
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByLabelText(/Paste VIA, Vial, KLE JSON, or ZMK keymap/i)).toBeInTheDocument();
+    expect(layoutSelect.value).toBe(savedLayoutId);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
