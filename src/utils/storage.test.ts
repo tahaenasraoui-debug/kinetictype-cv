@@ -182,4 +182,22 @@ describe('storage', () => {
     state = deleteProfile(state, u2.id);
     expect(state.users).toHaveLength(1);
   });
+
+  it('strips prototype-pollution keys and non-finite entries when importing backups', () => {
+    const payload = JSON.parse(
+      '{"users":[{"id":"u1","name":"Safe","weakChars":{"__proto__":99,"constructor":5,"z":4,"bad":-2,"nan":null},"weakBigrams":{"prototype":10,"th":3}}]}'
+    ) as unknown;
+
+    const res = validateImportedState(payload);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const wc = res.state.users[0].weakChars;
+    const wb = res.state.users[0].weakBigrams;
+    expect(Object.prototype.hasOwnProperty.call(wc, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(wc, 'constructor')).toBe(false);
+    expect(wc).toEqual({ z: 4 });
+    expect(Object.prototype.hasOwnProperty.call(wb, 'prototype')).toBe(false);
+    expect(wb).toEqual({ th: 3 });
+  });
 });

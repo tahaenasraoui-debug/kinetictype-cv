@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server:dev": "node server/src/index.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" index.html",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" index.html",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"server/src/**/*.ts\" index.html",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"server/src/**/*.ts\" index.html",
     "test": "vitest run",
     "preview": "vite preview"
   },

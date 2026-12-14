@@ -132,9 +132,98 @@ export type LanguageCode =
   | 'yi';
 
 export type DrillMode =
-  '15s' | '30s' | '60s' | '50w' | 'weakness' | 'code_ts' | 'code_py' | 'custom';
+  | '15s'
+  | '30s'
+  | '60s'
+  | '50w'
+  | 'weakness'
+  | 'theme'
+  | 'code_ts'
+  | 'code_py'
+  | 'code_rust'
+  | 'code_js'
+  | 'code_go'
+  | 'code_cpp'
+  | 'code_sql'
+  | 'code_bash'
+  | 'book'
+  | 'contest'
+  | 'custom';
+
+export type PracticeCategory = 'words' | 'themes' | 'code' | 'books' | 'contest' | 'custom';
+
+export type ContestCadence = 'daily' | 'weekly' | 'monthly';
+
+export type ContestDivision = 'Div. 3' | 'Div. 2' | 'Div. 1';
+
+export type RatingTier =
+  'Newbie' | 'Pupil' | 'Specialist' | 'Expert' | 'Candidate Master' | 'Master' | 'Grandmaster';
+
+export interface ContestDescriptor {
+  id: string;
+  cadence: ContestCadence;
+  division: ContestDivision;
+  title: string;
+  language: LanguageCode;
+  periodKey: string;
+  startsAt: string;
+  endsAt: string;
+  difficultySummary: string;
+  wordCount: number;
+  punctuationRate: number;
+  numberRate: number;
+  seed: number;
+}
+
+export type ThemePackId =
+  'systems' | 'cybersecurity' | 'philosophy' | 'science' | 'literature' | 'daily';
 
 export type AudioMode = 'all' | 'alerts' | 'muted';
+
+export type SoundPresetId =
+  | 'coach'
+  | 'mx_blue'
+  | 'mx_brown'
+  | 'gateron_black'
+  | 'holy_panda'
+  | 'topre'
+  | 'typewriter'
+  | 'custom';
+
+export interface SoundSettings {
+  mode: AudioMode;
+  preset: SoundPresetId;
+  volume: number;
+  pitchJitter: number;
+  customSoundId: string | null;
+  customSoundName: string | null;
+}
+
+export interface BookProgressEntry {
+  chapterIndex: number;
+  completedChapters: number[];
+  lastTypedChars: number;
+  updatedAt: number;
+}
+
+export type AntiCheatFlag =
+  | 'no_camera'
+  | 'demo_mode'
+  | 'low_cv_coverage'
+  | 'untrusted_events'
+  | 'superhuman_wpm'
+  | 'robotic_cadence'
+  | 'burst_anomaly'
+  | 'static_hands';
+
+export interface AntiCheatVerdict {
+  eligibleForGlobalLeaderboard: boolean;
+  verifiedKeystrokes: number;
+  flags: AntiCheatFlag[];
+  confidenceScore: number;
+  ikiStdDevMs: number | null;
+  visionCoveragePct: number;
+}
 
 export interface Point2D {
   x: number;
@@ -171,6 +260,10 @@ export interface DrillOptions {
   includeNumbers: boolean;
   autoIndentCode: boolean;
   language?: LanguageCode;
+  themeId?: ThemePackId;
+  bookId?: string;
+  bookChapterIndex?: number;
+  contestCadence?: ContestCadence;
 }
 
 export interface KeyDef {
@@ -226,6 +319,7 @@ export interface KeystrokeEventRecord {
   shiftUsed?: 'ShiftLeft' | 'ShiftRight' | null;
   isShiftHandCorrect?: boolean;
   wasBackspaced?: boolean;
+  isTrusted?: boolean;
   ulnarAngleDeg?: number;
   replayFrames?: HandLandmarkFrame[];
 }
@@ -280,6 +374,13 @@ export interface SessionSummary {
   badHabits: BadHabitItem[];
   weakChars: string[];
   weakBigrams: string[];
+  antiCheat?: AntiCheatVerdict;
+  verifiedKeystrokesDelta?: number;
+  bookId?: string;
+  bookChapterIndex?: number;
+  contestId?: string;
+  contestCadence?: ContestCadence;
+  language?: LanguageCode;
 }
 
 export interface UserProfile {
@@ -287,6 +388,7 @@ export interface UserProfile {
   name: string;
   createdAt: number;
   cumulativeSeconds: number;
+  verifiedKeystrokes?: number;
   bestWpm: number;
   layout: KeyboardLayoutId;
   geometryPreset: KeyboardGeometryPreset;
@@ -296,6 +398,7 @@ export interface UserProfile {
   sessions: SessionSummary[];
   weakChars: Record<string, number>;
   weakBigrams: Record<string, number>;
+  bookProgress?: Record<string, BookProgressEntry>;
 }
 
 export type CustomLayoutSource = 'preset' | 'editor' | 'via' | 'vial' | 'zmk' | 'kle' | 'scan';

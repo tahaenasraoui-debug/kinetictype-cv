@@ -328,7 +328,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   return (
     <section
       aria-label="Virtual keyboard"
-      className="w-full bg-surface border border-hairline rounded-xl p-5"
+      className="w-full bg-surface border border-hairline rounded-xl p-3.5 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="text-sm text-mute flex items-center gap-2">

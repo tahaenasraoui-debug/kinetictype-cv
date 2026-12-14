@@ -1,12 +1,18 @@
 import type {
+  AudioMode,
+  BookProgressEntry,
   CalibrationFineTune,
   CalibrationQuad,
   CameraOrientation,
+  ContestCadence,
   CustomKeyboardLayout,
   DrillOptions,
   KeyboardGeometryPreset,
   KeyboardLayoutId,
   SessionSummary,
+  SoundPresetId,
+  SoundSettings,
+  ThemePackId,
   UserProfile,
 } from '../types';
 import { MAX_SESSIONS_PER_USER } from './constants';
@@ -22,6 +28,7 @@ export interface PersistedAppState {
   customText: string;
   drillOptions: DrillOptions;
   customLayouts?: CustomKeyboardLayout[];
+  soundSettings?: SoundSettings;
 }
 
 export const DEFAULT_QUAD: CalibrationQuad = {
@@ -50,7 +57,44 @@ export const DEFAULT_DRILL_OPTIONS: DrillOptions = {
   includeNumbers: false,
   autoIndentCode: true,
   language: 'en',
+  themeId: 'systems',
+  bookId: 'alice',
+  bookChapterIndex: 0,
+  contestCadence: 'daily',
 };
+
+const VALID_CONTEST_CADENCES = new Set<ContestCadence>(['daily', 'weekly', 'monthly']);
+
+export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
+  mode: 'alerts',
+  preset: 'coach',
+  volume: 0.7,
+  pitchJitter: 0.04,
+  customSoundId: null,
+  customSoundName: null,
+};
+
+const VALID_THEME_IDS = new Set<ThemePackId>([
+  'systems',
+  'cybersecurity',
+  'philosophy',
+  'science',
+  'literature',
+  'daily',
+]);
+
+const VALID_AUDIO_MODES = new Set<AudioMode>(['all', 'alerts', 'muted']);
+
+const VALID_SOUND_PRESETS = new Set<SoundPresetId>([
+  'coach',
+  'mx_blue',
+  'mx_brown',
+  'gateron_black',
+  'holy_panda',
+  'topre',
+  'typewriter',
+  'custom',
+]);
 
 const VALID_LAYOUTS = new Set<string>(ALL_BUILT_IN_LAYOUT_IDS);
 
@@ -72,6 +116,80 @@ export function cloneQuad(quad: CalibrationQuad): CalibrationQuad {
 const finiteNum = (val: unknown, fallback: number): number =>
   typeof val === 'number' && Number.isFinite(val) ? val : fallback;
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_WEAKNESS_MAP_ENTRIES = 500;
+
+function stripForbiddenKeys<T extends Record<string, unknown>>(obj: T): T {
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!FORBIDDEN_KEYS.has(k)) {
+      clean[k] = v;
+    }
+  }
+  return clean as T;
+}
+
+function sanitizeNumericMap(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let count = 0;
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key) || key.length === 0 || key.length > 16) continue;
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) continue;
+    out[key] = val;
+    count += 1;
+    if (count >= MAX_WEAKNESS_MAP_ENTRIES) break;
+  }
+  return out;
+}
+
+function sanitizeBookProgress(raw: unknown): Record<string, BookProgressEntry> {
+  const out: Record<string, BookProgressEntry> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let count = 0;
+  for (const [bookId, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(bookId) || bookId.length === 0 || bookId.length > 64) continue;
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const entry = val as Partial<BookProgressEntry>;
+    const completedChapters = Array.isArray(entry.completedChapters)
+      ? entry.completedChapters
+          .filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0)
+          .slice(0, 200)
+      : [];
+    out[bookId] = {
+      chapterIndex: Math.max(0, Math.floor(finiteNum(entry.chapterIndex, 0))),
+      completedChapters,
+      lastTypedChars: Math.max(0, Math.floor(finiteNum(entry.lastTypedChars, 0))),
+      updatedAt: Math.max(0, finiteNum(entry.updatedAt, Date.now())),
+    };
+    count += 1;
+    if (count >= 100) break;
+  }
+  return out;
+}
+
+function normalizeSoundSettings(raw: unknown): SoundSettings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SOUND_SETTINGS };
+  }
+  const s = raw as Partial<SoundSettings>;
+  const mode = s.mode && VALID_AUDIO_MODES.has(s.mode) ? s.mode : DEFAULT_SOUND_SETTINGS.mode;
+  const preset =
+    s.preset && VALID_SOUND_PRESETS.has(s.preset) ? s.preset : DEFAULT_SOUND_SETTINGS.preset;
+  const volume = Math.min(1, Math.max(0, finiteNum(s.volume, DEFAULT_SOUND_SETTINGS.volume)));
+  const pitchJitter = Math.min(
+    0.2,
+    Math.max(0, finiteNum(s.pitchJitter, DEFAULT_SOUND_SETTINGS.pitchJitter))
+  );
+  const customSoundId =
+    typeof s.customSoundId === 'string' && s.customSoundId.trim() ? s.customSoundId : null;
+  const customSoundName =
+    typeof s.customSoundName === 'string' && s.customSoundName.trim()
+      ? s.customSoundName.slice(0, 80)
+      : null;
+  return { mode, preset, volume, pitchJitter, customSoundId, customSoundName };
+}
+
 function isValidQuad(q: unknown): q is CalibrationQuad {
   if (!q || typeof q !== 'object') return false;
   const quad = q as Record<string, unknown>;
@@ -89,16 +207,26 @@ function isValidQuad(q: unknown): q is CalibrationQuad {
 }
 
 function normalizeSession(raw: unknown): SessionSummary | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const s = raw as Partial<SessionSummary>;
-  if (typeof s.id !== 'string' || typeof s.timestamp !== 'number') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = stripForbiddenKeys(raw as Record<string, unknown>) as Partial<SessionSummary>;
+  if (
+    typeof s.id !== 'string' ||
+    typeof s.timestamp !== 'number' ||
+    !Number.isFinite(s.timestamp)
+  ) {
+    return null;
+  }
   return {
     ...(s as SessionSummary),
     hasVision: typeof s.hasVision === 'boolean' ? s.hasVision : true,
-    totalKeystrokes: typeof s.totalKeystrokes === 'number' ? s.totalKeystrokes : 0,
-    errorKeystrokes: typeof s.errorKeystrokes === 'number' ? s.errorKeystrokes : 0,
+    totalKeystrokes: finiteNum(s.totalKeystrokes, 0),
+    errorKeystrokes: finiteNum(s.errorKeystrokes, 0),
+    netWpm: finiteNum(s.netWpm, 0),
+    rawWpm: finiteNum(s.rawWpm, 0),
+    accuracyPct: finiteNum(s.accuracyPct, 0),
+    durationSec: finiteNum(s.durationSec, 0),
     shiftCompliancePct:
-      typeof s.shiftCompliancePct === 'number' || s.shiftCompliancePct === null
+      typeof s.shiftCompliancePct === 'number' && Number.isFinite(s.shiftCompliancePct)
         ? s.shiftCompliancePct
         : null,
   };
@@ -154,6 +282,7 @@ function normalizeProfile(
     name: u.name.trim(),
     createdAt: typeof u.createdAt === 'number' ? u.createdAt : Date.now(),
     cumulativeSeconds: finiteNum(u.cumulativeSeconds, 0),
+    verifiedKeystrokes: Math.max(0, Math.floor(finiteNum(u.verifiedKeystrokes, 0))),
     bestWpm: finiteNum(u.bestWpm, 0),
     layout,
     geometryPreset,
@@ -161,8 +290,9 @@ function normalizeProfile(
     fineTune,
     cameraOrientation,
     sessions,
-    weakChars: u.weakChars && typeof u.weakChars === 'object' ? { ...u.weakChars } : {},
-    weakBigrams: u.weakBigrams && typeof u.weakBigrams === 'object' ? { ...u.weakBigrams } : {},
+    weakChars: sanitizeNumericMap(u.weakChars),
+    weakBigrams: sanitizeNumericMap(u.weakBigrams),
+    bookProgress: sanitizeBookProgress(u.bookProgress),
   };
 }
 
@@ -180,6 +310,7 @@ export function createDefaultProfile(
     name: name.trim() || 'Typist',
     createdAt: Date.now(),
     cumulativeSeconds: 0,
+    verifiedKeystrokes: 0,
     bestWpm: 0,
     layout: overrides?.layout ?? 'QWERTY_ANSI',
     geometryPreset: overrides?.geometryPreset ?? 'STANDARD_ANSI',
@@ -193,6 +324,7 @@ export function createDefaultProfile(
     sessions: [],
     weakChars: {},
     weakBigrams: {},
+    bookProgress: {},
   };
 }
 
@@ -257,8 +389,27 @@ export function validateImportedState(
         language: isValidLanguageCode(rawOpts.language)
           ? rawOpts.language
           : DEFAULT_DRILL_OPTIONS.language,
+        themeId:
+          rawOpts.themeId && VALID_THEME_IDS.has(rawOpts.themeId)
+            ? rawOpts.themeId
+            : DEFAULT_DRILL_OPTIONS.themeId,
+        bookId:
+          typeof rawOpts.bookId === 'string' && rawOpts.bookId.trim()
+            ? rawOpts.bookId
+            : DEFAULT_DRILL_OPTIONS.bookId,
+        bookChapterIndex: Math.max(
+          0,
+          Math.floor(
+            finiteNum(rawOpts.bookChapterIndex, DEFAULT_DRILL_OPTIONS.bookChapterIndex ?? 0)
+          )
+        ),
+        contestCadence:
+          rawOpts.contestCadence && VALID_CONTEST_CADENCES.has(rawOpts.contestCadence)
+            ? rawOpts.contestCadence
+            : DEFAULT_DRILL_OPTIONS.contestCadence,
       },
       customLayouts,
+      soundSettings: normalizeSoundSettings(parsed.soundSettings),
     },
   };
 }
@@ -282,6 +433,7 @@ export function loadPersistedState(): PersistedAppState {
     customText: '',
     drillOptions: { ...DEFAULT_DRILL_OPTIONS },
     customLayouts: [],
+    soundSettings: { ...DEFAULT_SOUND_SETTINGS },
   };
 }
 

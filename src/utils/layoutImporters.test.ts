@@ -356,6 +356,12 @@ describe('layoutImporters & customLayouts', () => {
     );
     expect(normalizeImportUrl('javascript:alert(1)')).toBeNull();
     expect(normalizeImportUrl('not a url')).toBeNull();
+    expect(normalizeImportUrl('http://example.com/keymap.vil')).toBeNull();
+    expect(normalizeImportUrl('https://localhost/keymap.vil')).toBeNull();
+    expect(normalizeImportUrl('https://127.0.0.1/keymap.vil')).toBeNull();
+    expect(normalizeImportUrl('https://192.168.1.50/keymap.vil')).toBeNull();
+    expect(normalizeImportUrl('https://10.0.0.1/keymap.vil')).toBeNull();
+    expect(normalizeImportUrl('https://[::1]/keymap.vil')).toBeNull();
 
     for (const key of ['via', 'vial', 'zmk'] as const) {
       const sampleRes = importKeyboardLayout(IMPORT_SAMPLES[key].content, {

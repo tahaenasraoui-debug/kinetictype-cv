@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DrillMode } from '../types';
-import { generateMoreWords, generateTypingPrompt } from './drillGenerator';
+import { CODE_MODES, generateMoreWords, generateTypingPrompt } from './drillGenerator';
 
 describe('drillGenerator', () => {
   afterEach(() => {
@@ -72,5 +72,21 @@ describe('drillGenerator', () => {
     const matching = words.filter((w) => w.includes('z') || w.includes('qu'));
 
     expect(matching.length).toBeGreaterThan(40);
+  });
+
+  it('generates prompts for all 8 coding languages, themes, and open-source books', () => {
+    for (const cm of CODE_MODES) {
+      const codePrompt = generateTypingPrompt(cm.id);
+      expect(codePrompt.trim().length).toBeGreaterThan(20);
+    }
+
+    const themePrompt = generateTypingPrompt('theme', {}, {}, '', { themeId: 'cybersecurity' });
+    expect(themePrompt.split(' ')).toHaveLength(50);
+
+    const bookPrompt = generateTypingPrompt('book', {}, {}, '', {
+      bookId: 'alice',
+      bookChapterIndex: 0,
+    });
+    expect(bookPrompt).toContain('Alice was beginning');
   });
 });

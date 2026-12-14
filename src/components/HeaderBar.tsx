@@ -1,6 +1,20 @@
 import React, { useRef } from 'react';
-import { Download, Settings2, SlidersHorizontal, Upload, Volume2, VolumeX } from 'lucide-react';
-import type { AudioMode, CustomKeyboardLayout, KeyboardLayoutId, UserProfile } from '../types';
+import {
+  Coffee,
+  Command,
+  Download,
+  Globe2,
+  Settings2,
+  SlidersHorizontal,
+  Trophy,
+  Upload,
+  User,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { CustomKeyboardLayout, KeyboardLayoutId, SoundSettings, UserProfile } from '../types';
+import type { CloudUser } from '../utils/apiClient';
+import { SOUND_PRESETS } from '../utils/audioCoach';
 import { BUILT_IN_SPLIT_LAYOUTS, BUILT_IN_STANDARD_LAYOUTS } from '../utils/qwertyLayout';
 import { REGIONAL_LAYOUT_GROUPS } from '../utils/regionalLayouts';
 import { formatHours } from '../utils/uiHelpers';
@@ -11,14 +25,20 @@ export interface HeaderBarProps {
   activeUser: UserProfile;
   customLayouts: CustomKeyboardLayout[];
   liveRunSec: number;
-  audioMode: AudioMode;
+  soundSettings: SoundSettings;
+  cloudUser: CloudUser | null;
   onChangeLayout: (layout: KeyboardLayoutId) => void;
   onOpenLayoutEditor: () => void;
   onOpenImportLayout: () => void;
   onSelectUser: (userId: string) => void;
   onOpenProfileModal: () => void;
   onOpenProgress: () => void;
-  onCycleAudio: () => void;
+  onOpenSoundStudio: () => void;
+  onOpenCommandPalette: () => void;
+  onOpenCompetitions: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenAccount: () => void;
+  onOpenSupport: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
 }
@@ -29,19 +49,33 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   activeUser,
   customLayouts,
   liveRunSec,
-  audioMode,
+  soundSettings,
+  cloudUser,
   onChangeLayout,
   onOpenLayoutEditor,
   onOpenImportLayout,
   onSelectUser,
   onOpenProfileModal,
   onOpenProgress,
-  onCycleAudio,
+  onOpenSoundStudio,
+  onOpenCommandPalette,
+  onOpenCompetitions,
+  onOpenLeaderboard,
+  onOpenAccount,
+  onOpenSupport,
   onExportBackup,
   onImportBackup,
 }) => {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const totalAllUsersSec = users.reduce((acc, u) => acc + u.cumulativeSeconds, 0);
+  const totalVerifiedKeys = users.reduce((acc, u) => acc + (u.verifiedKeystrokes ?? 0), 0);
+  const activePresetLabel =
+    soundSettings.mode === 'muted'
+      ? 'Muted'
+      : soundSettings.preset === 'custom' && soundSettings.customSoundName
+        ? 'Custom'
+        : (SOUND_PRESETS.find((p) => p.id === soundSettings.preset)?.name.split(' ')[0] ??
+          soundSettings.mode);
 
   return (
     <header
@@ -49,9 +83,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
       }`}
     >
-      <div className="max-w-[960px] mx-auto px-6 py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 text-sm">
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
         {/* Brand, layout & profile selectors */}
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-ink mr-1 shrink-0">
             <svg
               width="16"
@@ -100,7 +134,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 }
                 onChangeLayout(val as KeyboardLayoutId);
               }}
-              className="field max-w-[155px] truncate"
+              className="field max-w-[148px] truncate"
             >
               <optgroup label="Standard">
                 {BUILT_IN_STANDARD_LAYOUTS.map((l) => (
@@ -185,7 +219,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 e.currentTarget.blur();
                 onSelectUser(nextId);
               }}
-              className="field max-w-[135px] truncate"
+              className="field max-w-[120px] truncate"
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id} className="bg-surface">
@@ -208,14 +242,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        {/* Practice duration, history, audio & backup */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Practice duration, command palette, history, sound studio, support & backup */}
+        <div className="flex flex-wrap items-center gap-1">
           <span
-            className="hidden sm:inline text-sm text-mute tabular-nums whitespace-nowrap mr-1"
-            title={`All profiles: ${formatHours(totalAllUsersSec + liveRunSec)}`}
+            className="hidden xl:inline text-xs text-mute tabular-nums whitespace-nowrap mr-1"
+            title={`All local profiles: ${formatHours(totalAllUsersSec + liveRunSec)} · Camera-verified keystrokes: ${totalVerifiedKeys}`}
           >
             {formatHours(activeUser.cumulativeSeconds + liveRunSec)} practiced
           </span>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenCommandPalette();
+            }}
+            title="Command palette (Ctrl/Cmd + K)"
+            aria-label="Open command palette"
+            className="btn-ghost px-2"
+          >
+            <Command className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden sm:inline text-xs font-mono">K</span>
+          </button>
 
           <button
             type="button"
@@ -232,18 +280,73 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
-              onCycleAudio();
+              onOpenSoundStudio();
             }}
-            title="Cycle audio feedback: alerts only, all clicks, or muted"
-            aria-label={`Audio: ${audioMode}`}
+            title="Keyboard Sound Studio (presets, MP3 import, mic clip)"
+            aria-label={`Sound studio: ${activePresetLabel}`}
             className="btn-ghost"
           >
-            {audioMode === 'muted' ? (
-              <VolumeX className="w-4 h-4" strokeWidth={1.75} />
+            {soundSettings.mode === 'muted' ? (
+              <VolumeX className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             ) : (
-              <Volume2 className="w-4 h-4 text-accent" strokeWidth={1.75} />
+              <Volume2 className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
             )}
-            <span>{audioMode}</span>
+            <span className="hidden md:inline">{activePresetLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenCompetitions();
+            }}
+            title="Daily, Weekly & Monthly Competitions"
+            aria-label="Open competitions"
+            className="btn-icon"
+          >
+            <Trophy className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenLeaderboard();
+            }}
+            title="Worldwide +1 Leaderboard"
+            aria-label="Open worldwide leaderboard"
+            className="btn-icon"
+          >
+            <Globe2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenAccount();
+            }}
+            title={cloudUser ? `Signed in as @${cloudUser.handle}` : 'Cloud Account'}
+            aria-label="Open cloud account"
+            className="btn-ghost px-2"
+          >
+            <User className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
+            {cloudUser && (
+              <span className="hidden lg:inline font-mono text-xs">@{cloudUser.handle}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenSupport();
+            }}
+            title="Buy us a coffee / Donation jar"
+            aria-label="Support KineticType CV"
+            className="btn-icon"
+          >
+            <Coffee className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
           </button>
 
           <button
@@ -256,7 +359,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             aria-label="Export JSON backup"
             className="btn-icon"
           >
-            <Download className="w-4 h-4" strokeWidth={1.75} />
+            <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -268,7 +371,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             aria-label="Import JSON backup"
             className="btn-icon"
           >
-            <Upload className="w-4 h-4" strokeWidth={1.75} />
+            <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <input
             ref={importInputRef}

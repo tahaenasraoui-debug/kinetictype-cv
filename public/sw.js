@@ -30,6 +30,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (url.pathname.startsWith('/v1/')) return;
 
   if (CACHE_FIRST_HOSTS.has(url.hostname)) {
     event.respondWith(

@@ -34,6 +34,7 @@ import {
   normalizeCustomKeys,
   standardKeysToCustomKeys,
 } from '../utils/customLayouts';
+import { MAX_IMPORT_FILE_BYTES } from '../utils/constants';
 import { computeHomography } from '../utils/homography';
 import { detectKeycapsFromGrayscale, rectifySourceToGrayscale } from '../utils/keyboardScanner';
 import {
@@ -244,6 +245,13 @@ function buildInitialEditorDraft(
 }
 
 function readFileAsText(file: File): Promise<string> {
+  if (file.size > MAX_IMPORT_FILE_BYTES) {
+    return Promise.reject(
+      new Error(
+        `File "${file.name}" exceeds the ${Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024))} MB import limit.`
+      )
+    );
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
@@ -516,33 +524,37 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
-      if (files.length === 1) {
-        const f = files[0];
-        const text = await readFileAsText(f);
-        applyPrimaryImportText(text, f.name);
-        return;
-      }
+      try {
+        if (files.length === 1) {
+          const f = files[0];
+          const text = await readFileAsText(f);
+          applyPrimaryImportText(text, f.name);
+          return;
+        }
 
-      const loaded = await Promise.all(
-        files.slice(0, 2).map(async (f) => ({
-          name: f.name,
-          text: await readFileAsText(f),
-        }))
-      );
-      const [first, second] = loaded;
-      const firstIsInfo = looksLikePhysicalInfoJson(first.name, first.text);
-      const secondIsInfo = looksLikePhysicalInfoJson(second.name, second.text);
+        const loaded = await Promise.all(
+          files.slice(0, 2).map(async (f) => ({
+            name: f.name,
+            text: await readFileAsText(f),
+          }))
+        );
+        const [first, second] = loaded;
+        const firstIsInfo = looksLikePhysicalInfoJson(first.name, first.text);
+        const secondIsInfo = looksLikePhysicalInfoJson(second.name, second.text);
 
-      if (firstIsInfo && !secondIsInfo) {
-        setSecondaryInfoName(first.name);
-        setSecondaryInfoRaw(first.text);
-        applyPrimaryImportText(second.text, second.name);
-      } else if (secondIsInfo && !firstIsInfo) {
-        setSecondaryInfoName(second.name);
-        setSecondaryInfoRaw(second.text);
-        applyPrimaryImportText(first.text, first.name);
-      } else {
-        applyPrimaryImportText(first.text, first.name);
+        if (firstIsInfo && !secondIsInfo) {
+          setSecondaryInfoName(first.name);
+          setSecondaryInfoRaw(first.text);
+          applyPrimaryImportText(second.text, second.name);
+        } else if (secondIsInfo && !firstIsInfo) {
+          setSecondaryInfoName(second.name);
+          setSecondaryInfoRaw(second.text);
+          applyPrimaryImportText(first.text, first.name);
+        } else {
+          applyPrimaryImportText(first.text, first.name);
+        }
+      } catch (err) {
+        setUrlFetchError(err instanceof Error ? err.message : 'Failed to load selected file.');
       }
     },
     [applyPrimaryImportText]
@@ -551,26 +563,43 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
   const handleFetchUrl = async () => {
     const normalized = normalizeImportUrl(importUrl);
     if (!normalized) {
-      setUrlFetchError('Enter a valid http(s) or GitHub file URL.');
+      setUrlFetchError('Enter a valid public https:// or GitHub file URL.');
       return;
     }
     setIsFetchingUrl(true);
     setUrlFetchError(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await fetch(normalized);
+      const response = await fetch(normalized, {
+        credentials: 'omit',
+        signal: controller.signal,
+      });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
+      const contentLen = Number(response.headers.get('content-length') ?? '0');
+      if (Number.isFinite(contentLen) && contentLen > MAX_IMPORT_FILE_BYTES) {
+        throw new Error('Remote layout file exceeds the 2 MB size limit.');
+      }
       const text = await response.text();
+      if (text.length > MAX_IMPORT_FILE_BYTES) {
+        throw new Error('Remote layout file exceeds the 2 MB size limit.');
+      }
       const rawBasename = new URL(normalized).pathname.split('/').pop();
       applyPrimaryImportText(text, rawBasename || 'imported_keymap');
     } catch (err) {
-      setUrlFetchError(
-        err instanceof Error
-          ? `Could not fetch file: ${err.message}`
-          : 'Could not fetch file from URL (check CORS or raw link).'
-      );
+      if (err instanceof Error && err.name === 'AbortError') {
+        setUrlFetchError('Request timed out after 10s.');
+      } else {
+        setUrlFetchError(
+          err instanceof Error
+            ? `Could not fetch file: ${err.message}`
+            : 'Could not fetch file from URL (check CORS or raw link).'
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setIsFetchingUrl(false);
     }
   };
@@ -1257,8 +1286,17 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      setSecondaryInfoName(f.name);
-                      void readFileAsText(f).then((text) => setSecondaryInfoRaw(text));
+                      void readFileAsText(f)
+                        .then((text) => {
+                          setSecondaryInfoName(f.name);
+                          setSecondaryInfoRaw(text);
+                          setUrlFetchError(null);
+                        })
+                        .catch((err) => {
+                          setUrlFetchError(
+                            err instanceof Error ? err.message : 'Failed to load info.json.'
+                          );
+                        });
                       e.target.value = '';
                     }}
                     className="hidden"
@@ -1321,20 +1359,48 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              {(['via', 'vial', 'zmk'] as const).map((sampleKey) => {
-                const sample = IMPORT_SAMPLES[sampleKey];
-                return (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['via', 'vial', 'zmk'] as const).map((sampleKey) => {
+                  const sample = IMPORT_SAMPLES[sampleKey];
+                  return (
+                    <button
+                      key={sampleKey}
+                      type="button"
+                      onClick={() => applyPrimaryImportText(sample.content, sample.filename)}
+                      className="btn-toggle"
+                    >
+                      {sample.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-ash mr-0.5">Quick presets:</span>
+                {(
+                  [
+                    ['SPLIT_CORNE_42', 'Corne 42'],
+                    ['SPLIT_SOFLE_58', 'Sofle 58'],
+                    ['SPLIT_ERGODOX_76', 'ErgoDox 76'],
+                    ['ORTHO_PLANCK_48', 'Planck 48'],
+                  ] as const
+                ).map(([presetId, label]) => (
                   <button
-                    key={sampleKey}
+                    key={presetId}
                     type="button"
-                    onClick={() => applyPrimaryImportText(sample.content, sample.filename)}
-                    className="btn-toggle"
+                    onClick={() =>
+                      applyPrimaryImportText(
+                        exportCustomLayoutJson(SPLIT_PRESET_LAYOUTS[presetId]),
+                        `${presetId.toLowerCase()}.json`
+                      )
+                    }
+                    className="btn-ghost h-8 px-2 text-xs"
                   >
-                    {sample.label}
+                    {label}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
 
             <div
@@ -1350,10 +1416,18 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
                   void handleLoadFiles(e.dataTransfer.files);
                 }
               }}
-              className={`rounded-lg border kt-drop-border ${
-                isDraggingFile ? 'border-accent' : 'border-transparent'
+              className={`rounded-lg border p-2 kt-drop-border ${
+                isDraggingFile ? 'border-accent bg-accent-soft/20' : 'border-hairline bg-surface/40'
               }`}
             >
+              <div className="flex items-center justify-between px-1 pb-2 text-xs text-mute">
+                <span>
+                  {isDraggingFile
+                    ? 'Drop keyboard file(s) to parse immediately…'
+                    : 'Drag & drop VIA JSON, Vial .vil, KLE JSON, or ZMK .keymap + info.json together'}
+                </span>
+                <span className="text-ash tabular-nums">Max 2 MB</span>
+              </div>
               <textarea
                 aria-label="Paste VIA, Vial, KLE JSON, or ZMK keymap"
                 rows={7}
@@ -1369,9 +1443,15 @@ export const LayoutEditorModal: React.FC<LayoutEditorModalProps> = ({
             </div>
 
             {parsedImportResult && !parsedImportResult.ok && (
-              <div className="p-3 rounded-lg bg-danger-soft border border-danger-border text-sm text-danger flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                <span>{parsedImportResult.error}</span>
+              <div className="p-3 rounded-lg bg-danger-soft border border-danger-border text-sm text-danger space-y-1">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span>{parsedImportResult.error}</span>
+                </div>
+                <p className="text-xs text-body pl-6">
+                  Tip: For ZMK boards with non-standard matrices, drop both <code>.keymap</code> and{' '}
+                  <code>info.json</code> together, or start from a Quick preset above.
+                </p>
               </div>
             )}
 

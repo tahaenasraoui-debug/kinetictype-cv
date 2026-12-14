@@ -1429,6 +1429,9 @@ export function importKeyboardLayout(
   };
 }
 
+const PRIVATE_OR_LOCAL_HOST_RE =
+  /^(localhost|0\.0\.0\.0|\[?::1\]?|\[?::\]?|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[?(fc|fd|fe80)[0-9a-f:]*\]?)$/i;
+
 export function normalizeImportUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -1438,10 +1441,20 @@ export function normalizeImportUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (parsed.protocol !== 'https:') {
     return null;
   }
-  if (parsed.hostname === 'github.com') {
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    PRIVATE_OR_LOCAL_HOST_RE.test(host) ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return null;
+  }
+  if (host === 'github.com') {
     const match = /^\/([^/]+)\/([^/]+)\/blob\/(.+)$/.exec(parsed.pathname);
     if (match) {
       return `https://raw.githubusercontent.com/${match[1]}/${match[2]}/${match[3]}${parsed.search}`;

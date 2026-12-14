@@ -86,6 +86,11 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
             {summary.shiftCompliancePct !== null
               ? ` · Opposite-hand Shift: ${summary.shiftCompliancePct}%`
               : ''}
+            {summary.antiCheat
+              ? summary.antiCheat.eligibleForGlobalLeaderboard
+                ? ` · +${summary.antiCheat.verifiedKeystrokes} camera-verified keystrokes`
+                : ' · Local practice only (physical camera required for +1 leaderboard)'
+              : ''}
           </p>
         </div>
 
@@ -103,14 +108,14 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
       <div className="border-y border-hairline py-6 grid grid-cols-2 sm:grid-cols-5 gap-6">
         <div>
           <div className="text-sm text-mute">Net WPM</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-accent mt-1">
+          <div className="text-[30px] leading-none font-semibold tabular-nums text-accent mt-1">
             {summary.netWpm}
           </div>
           <div className="text-xs text-ash tabular-nums mt-1">Raw {summary.rawWpm} WPM</div>
         </div>
         <div>
           <div className="text-sm text-mute">Accuracy</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-ink mt-1">
+          <div className="text-[30px] leading-none font-semibold tabular-nums text-ink mt-1">
             {summary.accuracyPct}%
           </div>
           <div className="text-xs text-ash mt-1">Keystroke precision</div>
@@ -118,7 +123,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         <div>
           <div className="text-sm text-mute">Finger form</div>
           <div
-            className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
+            className={`text-[30px] leading-none font-semibold tabular-nums mt-1 ${
               summary.formCompliancePct === null ? 'text-ash' : 'text-ink'
             }`}
           >
@@ -130,7 +135,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         </div>
         <div>
           <div className="text-sm text-mute">Rhythm</div>
-          <div className="text-[32px] leading-tight font-semibold tabular-nums text-ink mt-1">
+          <div className="text-[30px] leading-none font-semibold tabular-nums text-ink mt-1">
             {summary.rhythmConsistencyPct}%
           </div>
           <div className="text-xs text-ash mt-1">Cadence stability</div>
@@ -138,7 +143,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
         <div>
           <div className="text-sm text-mute">Travel efficiency</div>
           <div
-            className={`text-[32px] leading-tight font-semibold tabular-nums mt-1 ${
+            className={`text-[30px] leading-none font-semibold tabular-nums mt-1 ${
               summary.efficiencyRatio === null ? 'text-ash' : 'text-ink'
             }`}
           >

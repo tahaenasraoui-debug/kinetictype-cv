@@ -40,7 +40,17 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
   - **Slow-Motion Mistake Skeleton Replay:** Projects your 21-landmark hand trajectories directly onto the 3:1 keyboard grid with `0.25×`/`0.5×`/`1×` playback controls, target key highlighting, and frame scrubber.
 - **Adaptive Drills, Multi-Profile Persistence & Offline PWA:**
   - Exponential weakness decay on mastered characters/bigrams so **Weakness drills** adapt over time.
-  - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import, and offline Service Worker caching.
+  - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import, and offline Service Worker caching (with `/v1/` API bypass).
+- **Obsidian + Keybr Hybrid Design (`DESIGN.md`):**
+  - Quiet obsidian surfaces (`#07080a`–`#1a1b1e`) paired with crisp emerald (`#59d499`) focus accents, a live **Keybr-style Per-Key Mastery Strip** (`KeyMasteryStrip`) with one-click weakness drilling, and an **Obsidian-style `Ctrl/Cmd + K` Command Palette**.
+- **Rich Practice Modes (Words, Themes, 8 Coding Languages, Open-Source Books & Compete):**
+  - **2-Tier Practice Bar** unifying **Words** (`15s` / `30s` / `60s`, `50 words`, `Weakness drill`, `60` languages, Punctuation/Numbers), **Themes** (`6` curated domain packs), **Code** (`TypeScript`, `Python`, `Rust`, `JavaScript`, `Go`, `C++`, `SQL`, `Bash`), **Books** (`7` public-domain classics with chapter bookmarks & cloud sync), **Compete**, and **Custom text**.
+- **Custom Keyboard Sound Studio:**
+  - `7` mechanical switch & typewriter synthesis presets (`Classic Coach`, `Cherry MX Blue`, `Cherry MX Brown`, `Gateron Ink Black`, `Holy Panda`, `Topre 45g`, `Mechanical Typewriter`), per-key Space/Enter/Backspace tuning, **MP3/WAV/OGG file import** persisted in IndexedDB, and **microphone recording** with automatic PCM silence trimming.
+- **Worldwide `+1` Camera-Only Leaderboard, Contests & Live Global Stats:**
+  - **Camera-Only Anti-Cheat & `+1` Global Counter:** Excludes Keystroke-Only runs and simulated hands (`demo_mode`), checks trusted events, CV coverage (`>= 75%`), IKI cadence, burst anomalies, WPM bounds, and physical finger travel before crediting global `+1` keystrokes via striped counters and idempotency keys.
+  - **Codeforces-Style Competitions:** Deterministic **Daily (`Div. 3`)**, **Weekly (`Div. 2`)**, and **Monthly (`Div. 1`)** rounds per language with escalating lexical rarity, punctuation/digits, and Elo rating updates.
+  - **Live Telemetry Ribbon & Donation Jar:** Real-time **Online users**, **Global `+1` keys**, **Personal & Everyone Hours Practiced**, **Top global percentile (`Top X%`)**, plus a **Buy Us a Coffee** modal & fail-closed HMAC-SHA256 webhook attribution endpoint.
 
 ## Screenshots
 
@@ -66,11 +76,12 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
 
 ## Tech Stack
 
-- **Framework:** React 19, TypeScript, Vite
-- **Styling & Icons:** Tailwind CSS v4, Lucide React
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React
 - **Computer Vision:** `@mediapipe/tasks-vision` (`HandLandmarker` GPU with CPU fallback, lazily code-split)
+- **Backend & Persistence:** Node.js built-in HTTP server + `node:sqlite` (`DatabaseSync`), Server-Sent Events (`/v1/stats/stream`), PostgreSQL 16 schema & Docker Compose runtime
+- **Security (OWASP Top 10:2025):** `scrypt` password hashing (`timingSafeEqual`), `HttpOnly; SameSite=Lax` cookies, synchronizer `X-CSRF-Token`, fail-closed HMAC-SHA256 webhooks, strict CORS allowlist & CSP headers
 - **Math & Geometry:** Custom 4-point & least-squares DLT 3×3 Homography Solver, Temporal Ring-Buffer Interpolation
-- **Quality & Testing:** Vitest, Testing Library (jsdom), Oxlint, Prettier
+- **Quality & Testing:** Vitest (`19` test files, `104` tests), Testing Library (jsdom), Oxlint, Prettier
 
 ## Project Structure
 
@@ -78,28 +89,50 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
 kinetictype-cv/
 ├── index.html
 ├── package.json
-├── vite.config.ts
-├── docs/                          # README animated demo GIF & screenshots
+├── vite.config.ts                 # Vite build + /v1 API dev proxy
+├── docker-compose.yml             # API container orchestration
+├── DESIGN.md                      # Obsidian + Keybr design system spec
+├── docs/
+│   ├── design/                    # System design spec & interactive SVG diagram
+│   └── security/                  # OWASP Top 10:2025 security audit reports
 ├── public/
 │   ├── favicon.svg
 │   ├── manifest.webmanifest       # PWA manifest
 │   ├── og-preview.png             # Open Graph social preview card
-│   └── sw.js                      # Offline-first Service Worker
+│   └── sw.js                      # Offline Service Worker (with /v1/ bypass)
+├── server/
+│   ├── Dockerfile
+│   ├── db/schema.sql              # PostgreSQL 16 reference DDL
+│   └── src/                       # Zero-dependency Node HTTP + node:sqlite API
+│       ├── antiCheatServer.ts     # Camera-only & macro telemetry gatekeeper
+│       ├── app.ts                 # /v1/* HTTP & SSE router
+│       ├── app.test.ts            # API integration & OWASP security tests
+│       ├── index.ts               # Server entrypoint
+│       ├── security.ts            # scrypt, sessions, CSRF, HMAC, headers, limits
+│       └── store.ts               # SQLite store, striped counters & Elo logic
 └── src/
     ├── index.css
     ├── main.tsx                   # App entry & Service Worker registration
     ├── App.tsx                    # Top-level application orchestrator
-    ├── App.test.tsx               # End-to-end jsdom UI & keystroke tests
+    ├── App.test.tsx               # End-to-end jsdom UI & integration tests
     ├── types/
-    │   └── index.ts               # Domain types for landmarks, layouts & telemetry
+    │   └── index.ts               # Domain types for landmarks, layouts & contests
     ├── components/
+    │   ├── AccountModal.tsx       # Register/Sign in, rating tier & supporter status
     │   ├── AnalyticsReport.tsx    # Post-run diagnostics & skeleton replay
     │   ├── CalibrationModal.tsx   # 4-corner drag, Guided 6-key & camera controls
+    │   ├── CommandPaletteModal.tsx# Obsidian-style Ctrl/Cmd + K quick switcher
+    │   ├── CompetitionsModal.tsx  # Daily / Weekly / Monthly rounds & standings
     │   ├── CustomTextModal.tsx    # Custom drill text / snippet modal
-    │   ├── HeaderBar.tsx          # Layout, profile, hours, audio & backup controls
+    │   ├── GlobalStatsBar.tsx     # Online users, +1 keys, hours & top percentile
+    │   ├── HeaderBar.tsx          # Layout, profile, audio, competitions & links
+    │   ├── KeyMasteryStrip.tsx    # Keybr-inspired live per-key mastery bar
     │   ├── LayoutEditorModal.tsx  # Visual editor, VIA/Vial/ZMK importer & scanner
+    │   ├── LeaderboardModal.tsx   # Worldwide +1 Keys / WPM / Rating leaderboard
     │   ├── ProfileModal.tsx       # Create, rename & delete typist profiles
     │   ├── ProgressModal.tsx      # Longitudinal CV-filtered trend charts & log
+    │   ├── SoundStudioModal.tsx   # 7 switch presets, MP3 import & mic recorder
+    │   ├── SupportModal.tsx       # Buy Me a Coffee / donation jar
     │   ├── ToastBanner.tsx        # Backup & storage status notifications
     │   ├── TypingArena.tsx        # 3-line RTL/LTR prompt, IME sink & live HUD
     │   ├── VirtualKeyboard.tsx    # Memoized SVG keys + 60 FPS canvas trail overlay
@@ -108,28 +141,42 @@ kinetictype-cv/
     │   ├── useHandTracker.ts      # MediaPipe HandLandmarker, device picker & Demo CV
     │   └── useTypingSession.ts    # Keystroke capture, IME/AltGr & deferred CV fusion
     └── utils/
-        ├── audioCoach.ts          # Procedural Web Audio tactile feedback synthesizer
+        ├── antiCheat.ts           # Camera-only client telemetry & macro detector
+        ├── apiClient.ts           # Typed /v1/* client + CSRF + offline batch queue
+        ├── audioCoach.ts          # Switch synthesis & custom audio playback
         ├── constants.ts           # Shared MediaPipe version, skeleton edges & limits
+        ├── contestCore.ts         # Deterministic contest generator & Elo math
+        ├── contestEngine.ts       # 60-language contest binding
         ├── customLayouts.ts       # Split/ortho presets, geometry finger assignment
         ├── demoHandSimulator.ts   # Zero-hardware 21-landmark hand motion simulator
-        ├── drillGenerator.ts      # Weakness-weighted word, code & streaming generator
+        ├── drillGenerator.ts      # 8 coding langs, themes, books, contests & drills
         ├── homography.ts          # DLT 3x3 solver, least-squares, H^-1 & auto-snap
         ├── keyboardScanner.ts     # Photo/frame perspective rectify & keycap detector
         ├── languageWords.ts       # Offline word banks for all 60 APITube languages
         ├── layoutImporters.ts     # VIA, Vial .vil, ZMK .keymap & KLE JSON parsers
+        ├── openSourceBooks.ts     # Public-domain books & normalized chapters
         ├── qwertyLayout.ts        # Standard, regional, split & custom layout resolution
         ├── regionalLayouts.ts     # 43 international & script physical layouts
         ├── sensorFusion.ts        # Ring-buffer interpolation, z-plunge & ulnar angle
         ├── sessionAnalytics.ts    # Pure analytics engine & exponential decay
-        └── storage.ts             # Multi-profile & custom layout persistence
+        ├── soundStorage.ts        # IndexedDB sound clips, silence trim & WAV encoder
+        ├── storage.ts             # Sanitized multi-profile, book & layout storage
+        ├── themePacks.ts          # 6 curated vocabulary theme packs
+        └── uiHelpers.ts           # Formatting helpers for hours & telemetry
 ```
+
+## Architecture & Security Docs
+
+- **Design System:** [DESIGN.md](DESIGN.md)
+- **System Design & Sizing (10K → 100K DAU):** [docs/design/kinetictype-cv-platform.md](docs/design/kinetictype-cv-platform.md) & [docs/design/kinetictype-cv-architecture.html](docs/design/kinetictype-cv-architecture.html)
+- **Full-Stack OWASP Top 10:2025 Security Audit:** [docs/security/owasp-full-audit.md](docs/security/owasp-full-audit.md)
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js 22+
-- A webcam positioned above/angled toward your physical keyboard *(optional—you can run **Simulate hands** with zero camera hardware or fall back to Keystroke-Only Mode)*
+- Node.js 24+ (v26 recommended for built-in `node:sqlite`)
+- A webcam positioned above/angled toward your physical keyboard *(optional—you can run **Try Camera-Free Demo** with zero camera hardware or fall back to Keystroke-Only Mode)*
 
 ### Installation
 
@@ -140,6 +187,24 @@ npm install
 npm run dev
 ```
 
+### Running the Full-Stack API Locally (Optional)
+
+To enable the live worldwide `+1` keystroke leaderboard, Codeforces-style competitions, online user presence, global practice hours, and cloud sync locally:
+
+```bash
+# Terminal 1: start the zero-dependency Node API on port 8787
+npm run server:dev
+
+# Terminal 2: start Vite dev server (proxies /v1/* to localhost:8787)
+npm run dev
+```
+
+Or run via Docker:
+
+```bash
+docker compose up --build
+```
+
 ### Verification
 
 ```bash
@@ -147,6 +212,7 @@ npm run format:check
 npm run lint
 npm test
 npm run build
+npm audit --omit=dev
 ```
 
 ### Calibration Guide
@@ -166,6 +232,7 @@ npm run build
 
 | Shortcut | Action |
 | :--- | :--- |
+| `Ctrl/Cmd + K` | Open Obsidian-style Command Palette |
 | `Esc` or `Tab + Enter` | Instant restart (or close open modal) |
 | `Ctrl/Cmd + Backspace` | Delete previous word |
 | `Ctrl/Cmd + Shift + C` | Toggle Projective Calibration Studio |

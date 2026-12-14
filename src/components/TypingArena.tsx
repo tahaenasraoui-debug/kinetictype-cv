@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import type { DrillMode, LanguageCode } from '../types';
+import { isCodeDrillMode } from '../utils/drillGenerator';
 import { getLanguageDefinition } from '../utils/languageWords';
 
 export interface TypingArenaProps {
   mode: DrillMode;
   language?: LanguageCode;
+  contextLabel?: string | null;
+  isCameraVerified?: boolean;
   promptText: string;
   typedText: string;
   elapsedSec: number;
@@ -22,6 +25,8 @@ export interface TypingArenaProps {
 export const TypingArena: React.FC<TypingArenaProps> = ({
   mode,
   language = 'en',
+  contextLabel = null,
+  isCameraVerified = false,
   promptText,
   typedText,
   elapsedSec,
@@ -39,10 +44,10 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const imeInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isCodeOrCustom = mode === 'code_ts' || mode === 'code_py' || mode === 'custom';
+  const isCodeOrCustom = isCodeDrillMode(mode) || mode === 'custom';
   const langDef = useMemo(() => getLanguageDefinition(language), [language]);
-  const isNonLatin = !isCodeOrCustom && langDef.script !== 'latin';
-  const promptDir = isCodeOrCustom ? 'ltr' : langDef.dir;
+  const isNonLatin = !isCodeOrCustom && mode !== 'book' && langDef.script !== 'latin';
+  const promptDir = isCodeOrCustom || mode === 'book' ? 'ltr' : langDef.dir;
 
   useEffect(() => {
     const track = trackRef.current;
@@ -130,6 +135,17 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         className="border-y border-hairline py-7 cursor-text"
         onClick={() => imeInputRef.current?.focus()}
       >
+        {(contextLabel || isCameraVerified) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-xs text-mute">
+            {contextLabel ? <span>{contextLabel}</span> : <span />}
+            {isCameraVerified && (
+              <span className="inline-flex items-center gap-1 text-accent tabular-nums">
+                <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Camera +1 verified</span>
+              </span>
+            )}
+          </div>
+        )}
         <input
           ref={imeInputRef}
           type="text"
@@ -150,9 +166,13 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         />
         <div
           dir={promptDir}
-          className={`overflow-hidden ${isCodeOrCustom ? 'h-[9rem]' : 'h-[8.7rem]'} relative w-full max-w-[68ch] ${
-            promptDir === 'rtl' ? 'ml-auto' : ''
-          }`}
+          className={`overflow-hidden ${
+            isCodeOrCustom
+              ? 'h-[9rem]'
+              : isNonLatin
+                ? 'h-[7.875rem] sm:h-[9.1875rem]'
+                : 'h-[7.425rem] sm:h-[8.6625rem]'
+          } relative w-full max-w-[68ch] ${promptDir === 'rtl' ? 'ml-auto' : ''}`}
         >
           <div
             ref={trackRef}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "$description": "KineticType CV W3C Design Tokens (Obsidian + Keybr hybrid dark-mode instrument palette)",
+  "color": {
+    "canvas": { "$type": "color", "$value": "#07080a" },
+    "surface": { "$type": "color", "$value": "#0d0d0f" },
+    "elevated": { "$type": "color", "$value": "#141517" },
+    "card": { "$type": "color", "$value": "#1a1b1e" },
+    "hairline": { "$type": "color", "$value": "#242728" },
+    "hairline-strong": { "$type": "color", "$value": "#323538" },
+    "ink": { "$type": "color", "$value": "#f4f4f6" },
+    "body": { "$type": "color", "$value": "#cdcdcd" },
+    "mute": { "$type": "color", "$value": "#9c9c9d" },
+    "ash": { "$type": "color", "$value": "#828487" },
+    "primary": { "$type": "color", "$value": "#ffffff" },
+    "primary-hover": { "$type": "color", "$value": "#e8e8e8" },
+    "on-primary": { "$type": "color", "$value": "#07080a" },
+    "accent": { "$type": "color", "$value": "#59d499" },
+    "accent-soft": { "$type": "color", "$value": "rgba(89, 212, 153, 0.14)" },
+    "accent-border": { "$type": "color", "$value": "rgba(89, 212, 153, 0.38)" },
+    "danger": { "$type": "color", "$value": "#ff6161" },
+    "danger-soft": { "$type": "color", "$value": "rgba(255, 97, 97, 0.14)" },
+    "danger-border": { "$type": "color", "$value": "rgba(255, 97, 97, 0.38)" },
+    "keycap-top": { "$type": "color", "$value": "#18191c" },
+    "keycap-bottom": { "$type": "color", "$value": "#101114" },
+    "keycap-stroke": { "$type": "color", "$value": "#282b2e" },
+    "scrim": { "$type": "color", "$value": "rgba(0, 0, 0, 0.8)" },
+    "shadow-modal": { "$type": "color", "$value": "rgba(0, 0, 0, 0.72)" }
+  },
+  "fontFamily": {
+    "sans": { "$type": "fontFamily", "$value": "IBM Plex Sans" },
+    "mono": { "$type": "fontFamily", "$value": "JetBrains Mono" }
+  },
+  "spacing": {
+    "xs": { "$type": "dimension", "$value": "4px" },
+    "sm": { "$type": "dimension", "$value": "8px" },
+    "md": { "$type": "dimension", "$value": "12px" },
+    "lg": { "$type": "dimension", "$value": "16px" },
+    "xl": { "$type": "dimension", "$value": "24px" },
+    "xxl": { "$type": "dimension", "$value": "32px" }
+  },
+  "radius": {
+    "xs": { "$type": "dimension", "$value": "4px" },
+    "sm": { "$type": "dimension", "$value": "6px" },
+    "md": { "$type": "dimension", "$value": "8px" },
+    "lg": { "$type": "dimension", "$value": "12px" }
+  },
+  "motion": {
+    "ease-out-expo": { "$type": "cubicBezier", "$value": [0.22, 1, 0.36, 1] },
+    "duration-press": { "$type": "duration", "$value": "90ms" },
+    "duration-hover": { "$type": "duration", "$value": "150ms" },
+    "duration-overlay": { "$type": "duration", "$value": "180ms" }
+  }
+}

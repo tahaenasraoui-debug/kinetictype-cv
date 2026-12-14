@@ -41,6 +41,10 @@ export const HAND_CONNECTIONS: [number, number][] = [
 
 export const MAX_SESSIONS_PER_USER = 200;
 
+export const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+
+export const MAX_CUSTOM_SOUND_BYTES = 5 * 1024 * 1024;
+
 export const CALIBRATION_GUIDED_KEYS = [
   'Digit1',
   'Equal',

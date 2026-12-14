@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  AudioMode,
   CalibrationFineTune,
   DrillMode,
   DrillOptions,
@@ -11,10 +10,22 @@ import type {
   LayoutScale,
   Point2D,
   SessionSummary,
+  SoundSettings,
   UserProfile,
 } from '../types';
+import {
+  type TelemetryBatchPayload,
+  buildTelemetryBatchPayload,
+  evaluateRunAntiCheat,
+} from '../utils/antiCheat';
 import { audioCoach } from '../utils/audioCoach';
-import { generateMoreWords, generateTypingPrompt } from '../utils/drillGenerator';
+import { getActiveContestDescriptor } from '../utils/contestEngine';
+import {
+  generateMoreWords,
+  generateTypingPrompt,
+  isCodeDrillMode,
+  isTimedDrillMode,
+} from '../utils/drillGenerator';
 import type { Matrix3x3 } from '../utils/homography';
 import { findKeyByCode, findKeyForChar, getExpectedShiftHand } from '../utils/qwertyLayout';
 import {
@@ -54,7 +65,7 @@ export interface UseTypingSessionOptions {
   notifyDemoKeystroke: (keyDef: KeyDef) => void;
   customText: string;
   drillOptions: DrillOptions;
-  audioMode: AudioMode;
+  soundSettings: SoundSettings;
   isModalOpen: boolean;
   onToggleCalibration: () => void;
   onToggleZen: () => void;
@@ -62,7 +73,8 @@ export interface UseTypingSessionOptions {
     summary: SessionSummary,
     practicedSec: number,
     updatedWeakChars: Record<string, number>,
-    updatedWeakBigrams: Record<string, number>
+    updatedWeakBigrams: Record<string, number>,
+    telemetryBatch?: TelemetryBatchPayload
   ) => void;
   onPartialPractice: (practicedSec: number) => void;
 }
@@ -78,7 +90,7 @@ const EMPTY_LIVE_STATS = {
 };
 
 function isTimedMode(m: DrillMode): boolean {
-  return m === '15s' || m === '30s' || m === '60s';
+  return isTimedDrillMode(m);
 }
 
 export function useTypingSession({
@@ -96,7 +108,7 @@ export function useTypingSession({
   notifyDemoKeystroke,
   customText,
   drillOptions,
-  audioMode,
+  soundSettings,
   isModalOpen,
   onToggleCalibration,
   onToggleZen,
@@ -309,13 +321,74 @@ export function useTypingSession({
         prevWeakBigrams: activeUser.weakBigrams,
       });
 
-      setLastSummary(summary);
+      const hasRealCamera = trackerStatus === 'active' && hasVision && !isDemoMode;
+      const antiCheat = evaluateRunAntiCheat({
+        hasRealCamera,
+        isDemoMode,
+        rawRecords: rawRecs,
+        netWpm: summary.netWpm,
+      });
+
+      const activeLang = drillOptions.language ?? 'en';
+      const activeCadence = drillOptions.contestCadence ?? 'daily';
+      const contestDesc =
+        mode === 'contest' ? getActiveContestDescriptor(activeCadence, activeLang) : null;
+
+      const telemetryBatch = buildTelemetryBatchPayload({
+        sessionId: summary.id,
+        mode,
+        language: activeLang,
+        hasRealCamera,
+        isDemoMode,
+        rawRecords: rawRecs,
+        netWpm: summary.netWpm,
+        durationSec: safeElapsed,
+      });
+
+      const enrichedSummary: SessionSummary = {
+        ...summary,
+        antiCheat,
+        verifiedKeystrokesDelta: antiCheat.verifiedKeystrokes,
+        ...(mode === 'book'
+          ? {
+              bookId: drillOptions.bookId,
+              bookChapterIndex: drillOptions.bookChapterIndex ?? 0,
+            }
+          : {}),
+        ...(contestDesc
+          ? {
+              contestId: contestDesc.id,
+              contestCadence: contestDesc.cadence,
+              language: activeLang,
+            }
+          : {}),
+      };
+
+      setLastSummary(enrichedSummary);
       setMistakeRecords(rawRecs.filter((r) => r.hasVision && !r.isFingerCorrect));
       syncLiveStats();
 
-      onSessionComplete(summary, safeElapsed, updatedWeakChars, updatedWeakBigrams);
+      onSessionComplete(
+        enrichedSummary,
+        safeElapsed,
+        updatedWeakChars,
+        updatedWeakBigrams,
+        telemetryBatch
+      );
     },
-    [activeUser, clearPendingRefinements, isDemoMode, mode, onSessionComplete, syncLiveStats]
+    [
+      activeUser,
+      clearPendingRefinements,
+      drillOptions.bookChapterIndex,
+      drillOptions.bookId,
+      drillOptions.contestCadence,
+      drillOptions.language,
+      isDemoMode,
+      mode,
+      onSessionComplete,
+      syncLiveStats,
+      trackerStatus,
+    ]
   );
 
   const resetTest = useCallback(
@@ -357,7 +430,7 @@ export function useTypingSession({
   }, [runStatus, startTimeMs, mode, finishRun]);
 
   const commitTypedChar = useCallback(
-    (typedChar: string, code: string, shiftKey: boolean) => {
+    (typedChar: string, code: string, shiftKey: boolean, isTrusted = true) => {
       if (runStatusRef.current === 'finished') return;
 
       const now = performance.now();
@@ -475,7 +548,7 @@ export function useTypingSession({
 
       // Tactile Audio Coaching + Visual Flash
       if (!initialEval.hasFrame || initialEval.isFingerCorrect) {
-        audioCoach.playCorrectClick(audioMode);
+        audioCoach.playKeystroke(soundSettings, evalKey.code);
         const shiftWarning =
           isShiftHandCorrect === false && shiftExpected
             ? `Tip: use ${shiftExpected === 'ShiftLeft' ? 'Left' : 'Right'} Shift`
@@ -486,7 +559,7 @@ export function useTypingSession({
           message: shiftWarning,
         });
       } else {
-        audioCoach.playWrongFingerAlert(audioMode);
+        audioCoach.playWrongFingerAlert(soundSettings.mode, soundSettings.volume);
         setLastFlash({
           code: evalKey.code,
           isFingerCorrect: false,
@@ -506,12 +579,13 @@ export function useTypingSession({
         isFingerCorrect: initialEval.isFingerCorrect,
         hasVision: initialEval.hasFrame,
         travelDistanceKeys: initialEval.travelDistanceKeys,
-        optimalDistanceKeys,
+        optimalDistanceKeys: optimalDistanceKeys,
         interKeyMs,
         isSameFingerBigram,
         shiftExpected,
         shiftUsed,
         isShiftHandCorrect,
+        isTrusted,
         replayFrames: initialEval.replayFrames,
       };
 
@@ -553,7 +627,7 @@ export function useTypingSession({
         typedChar === '\n' &&
         isCharCorrect &&
         drillOptions.autoIndentCode &&
-        (mode === 'code_ts' || mode === 'code_py')
+        isCodeDrillMode(mode)
       ) {
         let cursor = targetIdx + 1;
         while (cursor < currentPrompt.length && currentPrompt[cursor] === ' ') {
@@ -608,7 +682,6 @@ export function useTypingSession({
     [
       activeUser.weakBigrams,
       activeUser.weakChars,
-      audioMode,
       drillOptions,
       fineTune,
       finishRun,
@@ -621,6 +694,7 @@ export function useTypingSession({
       mode,
       notifyDemoKeystroke,
       ringBufferRef,
+      soundSettings,
       syncLiveStats,
       trackerStatus,
     ]
@@ -736,7 +810,7 @@ export function useTypingSession({
       }
 
       let typedChar = '';
-      if (e.key === 'Enter' && (mode === 'code_ts' || mode === 'code_py' || mode === 'custom')) {
+      if (e.key === 'Enter' && (isCodeDrillMode(mode) || mode === 'custom')) {
         typedChar = '\n';
       } else if (e.key.length === 1) {
         typedChar = e.key;
@@ -745,7 +819,7 @@ export function useTypingSession({
       }
 
       e.preventDefault();
-      commitTypedChar(typedChar, e.code, e.shiftKey);
+      commitTypedChar(typedChar, e.code, e.shiftKey, e.isTrusted);
     };
 
     window.addEventListener('keydown', onKeyDown);

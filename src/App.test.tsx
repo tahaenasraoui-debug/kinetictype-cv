@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pkg from '../package.json';
@@ -215,6 +215,87 @@ describe('KineticType CV App integration', () => {
     expect(screen.getByLabelText(/Paste VIA, Vial, KLE JSON, or ZMK keymap/i)).toBeInTheDocument();
     expect(layoutSelect.value).toBe(savedLayoutId);
 
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('supports Themes, 8 Code languages, Open-Source Books, Sound Studio, Command Palette, and Support modal', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // 1. Themes mode
+    await user.click(screen.getByRole('button', { name: /^Themes$/i }));
+    const themeSelect = screen.getByLabelText('Theme pack') as HTMLSelectElement;
+    await user.selectOptions(themeSelect, 'cybersecurity');
+    expect(screen.getByText(/Theme · Cybersecurity & Hardening/i)).toBeInTheDocument();
+
+    // 2. Code mode (Rust)
+    await user.click(screen.getByRole('button', { name: /^Code$/i }));
+    await user.click(screen.getByRole('button', { name: /^Rust$/i }));
+    expect(screen.getByText(/Rust snippet/i)).toBeInTheDocument();
+
+    // 3. Open-source Books mode
+    await user.click(screen.getByRole('button', { name: /^Books$/i }));
+    const bookSelect = screen.getByLabelText('Open-source book') as HTMLSelectElement;
+    await user.selectOptions(bookSelect, 'pride');
+    expect(screen.getByText(/Pride and Prejudice · Chapter I/i)).toBeInTheDocument();
+
+    // 4. Command palette via Ctrl+K
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: /Command palette/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // 5. Sound Studio preset switch
+    await user.click(screen.getByRole('button', { name: /Sound studio/i }));
+    expect(screen.getByRole('dialog', { name: /Sound studio/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Crisp high-frequency click-jacket/i }));
+    await user.click(screen.getByRole('button', { name: /^Done$/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sound studio: Cherry/i })).toBeInTheDocument();
+
+    // 6. Donation jar / Support modal
+    await user.click(screen.getByRole('button', { name: /Support KineticType CV/i }));
+    expect(screen.getByRole('dialog', { name: /Support KineticType CV/i })).toBeInTheDocument();
+    expect(screen.getByText(/Buy Me a Coffee/i)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('supports Phase 3 competitions, leaderboard, account modal, and global stats bar', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Global stats bar should be visible without N/A fallbacks
+    const statsBar = screen.getByRole('contentinfo', { name: /Global stats bar/i });
+    expect(statsBar).toBeInTheDocument();
+    expect(statsBar).toHaveTextContent(/\+1 verified keys/i);
+    expect(statsBar).toHaveTextContent(/Everyone/i);
+    expect(within(statsBar).queryByText('N/A')).not.toBeInTheDocument();
+
+    // Switch to Compete category & choose Weekly Div. 2
+    await user.click(screen.getAllByRole('button', { name: /^Compete$/i })[0]);
+    await user.click(screen.getByRole('button', { name: /Weekly · Div\. 2/i }));
+    expect(screen.getByText(/Div\. 2 · Weekly Round/i)).toBeInTheDocument();
+
+    // Open Competitions modal and enter Monthly Championship
+    await user.click(screen.getByRole('button', { name: /Open competitions/i }));
+    expect(screen.getByRole('dialog', { name: /Competitions/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Enter Monthly Championship/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/Div\. 1 · Monthly Championship/i)).toBeInTheDocument();
+
+    // Open Worldwide Leaderboard modal
+    await user.click(screen.getByRole('button', { name: /Open worldwide leaderboard/i }));
+    expect(screen.getByRole('dialog', { name: /Worldwide leaderboard/i })).toBeInTheDocument();
+    expect(screen.getByText(/Worldwide \+1 Leaderboard/i)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Open Cloud Account modal
+    await user.click(screen.getByRole('button', { name: /Open cloud account/i }));
+    expect(screen.getByRole('dialog', { name: /Account/i })).toBeInTheDocument();
+    expect(screen.getByText(/Sign in or Register/i)).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
