@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pkg from '../package.json';
@@ -254,10 +254,13 @@ describe('KineticType CV App integration', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sound studio: Cherry/i })).toBeInTheDocument();
 
-    // 6. Donation jar / Support modal
+    // 6. Support modal lists only donation pages this build was given
+    vi.stubEnv('VITE_BUYMEACOFFEE_URL', 'https://buymeacoffee.com/example');
     await user.click(screen.getByRole('button', { name: /Support KineticType CV/i }));
     expect(screen.getByRole('dialog', { name: /Support KineticType CV/i })).toBeInTheDocument();
-    expect(screen.getByText(/Buy Me a Coffee/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Buy Me a Coffee/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Ko-fi/i })).not.toBeInTheDocument();
+    vi.unstubAllEnvs();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -298,5 +301,85 @@ describe('KineticType CV App integration', () => {
     expect(screen.getByText(/Sign in or Register/i)).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('hides sign-in and leaderboards, and claims nothing global, when no API is configured', async () => {
+    vi.stubEnv('DEV', false);
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(screen.queryByRole('button', { name: /leaderboard/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /account|sign in/i })).not.toBeInTheDocument();
+    const statsBar = screen.getByRole('contentinfo', { name: /Global stats bar/i });
+    expect(statsBar).not.toHaveTextContent(/Everyone|online|percentile/i);
+    expect(statsBar).toHaveTextContent(/Saved in this browser/i);
+
+    // Contest prompts still work as local practice, without promising a ranking
+    await user.click(screen.getByRole('button', { name: /Open competitions/i }));
+    const dialog = screen.getByRole('dialog', { name: /Competitions/i });
+    expect(dialog).not.toHaveTextContent(/Ranked standings/i);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await user.type(screen.getByRole('textbox', { name: /Search commands/i }), 'leaderboard');
+    expect(screen.getByText(/No matching command/i)).toBeInTheDocument();
+    vi.unstubAllEnvs();
+  });
+
+  it('moves focus into dialogs, keeps Tab inside, and returns focus on close', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const history = screen.getByRole('button', { name: /^History$/i });
+    history.focus();
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(history).toHaveFocus();
+  });
+
+  it('puts "Start next run" first after a run so Tab then Enter restarts', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Custom text/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Paste code, shell commands, or prose/i), {
+      target: { value: 'hi' },
+    });
+    await user.click(screen.getByRole('button', { name: /Load text/i }));
+    fireEvent.keyDown(window, { key: 'h' });
+    fireEvent.keyDown(window, { key: 'i' });
+
+    expect(screen.getByRole('heading', { name: /Run summary/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: /Start next run/i })).toHaveFocus();
+  });
+
+  it('drills a single key when it is clicked in the mastery strip', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /^Practice V\b/i }));
+    expect(screen.getByText(/Drilling V/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Weakness drill$/i }));
+    expect(screen.queryByText(/Drilling V/i)).not.toBeInTheDocument();
+  });
+
+  it('accepts text from on-screen keyboards that send no usable key events', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Custom text/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Paste code, shell commands, or prose/i), {
+      target: { value: 'hi there' },
+    });
+    await user.click(screen.getByRole('button', { name: /Load text/i }));
+    const sink = screen.getByLabelText(/Typing input/i);
+    fireEvent.keyDown(sink, { key: 'Unidentified' });
+    fireEvent.input(sink, { target: { value: 'h' }, inputType: 'insertText', data: 'h' });
+    expect(screen.getByText('1/8')).toBeInTheDocument();
   });
 });

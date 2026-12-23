@@ -1,13 +1,11 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import {
   Coffee,
   Command,
-  Download,
   Globe2,
   Settings2,
   SlidersHorizontal,
   Trophy,
-  Upload,
   User,
   Volume2,
   VolumeX,
@@ -26,6 +24,7 @@ export interface HeaderBarProps {
   customLayouts: CustomKeyboardLayout[];
   liveRunSec: number;
   soundSettings: SoundSettings;
+  isCloudEnabled: boolean;
   cloudUser: CloudUser | null;
   onChangeLayout: (layout: KeyboardLayoutId) => void;
   onOpenLayoutEditor: () => void;
@@ -39,8 +38,6 @@ export interface HeaderBarProps {
   onOpenLeaderboard: () => void;
   onOpenAccount: () => void;
   onOpenSupport: () => void;
-  onExportBackup: () => void;
-  onImportBackup: (file: File) => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -50,6 +47,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   customLayouts,
   liveRunSec,
   soundSettings,
+  isCloudEnabled,
   cloudUser,
   onChangeLayout,
   onOpenLayoutEditor,
@@ -63,10 +61,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenLeaderboard,
   onOpenAccount,
   onOpenSupport,
-  onExportBackup,
-  onImportBackup,
 }) => {
-  const importInputRef = useRef<HTMLInputElement | null>(null);
   const totalAllUsersSec = users.reduce((acc, u) => acc + u.cumulativeSeconds, 0);
   const totalVerifiedKeys = users.reduce((acc, u) => acc + (u.verifiedKeystrokes ?? 0), 0);
   const activePresetLabel =
@@ -79,13 +74,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   return (
     <header
-      className={`border-b border-hairline bg-surface sticky top-0 z-30 kt-zen-fade ${
+      className={`kt-header border-b border-hairline bg-surface sm:sticky sm:top-0 z-30 kt-zen-fade ${
         isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
       }`}
     >
       <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
         {/* Brand, layout & profile selectors */}
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 max-sm:w-full">
           <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-ink mr-1 shrink-0">
             <svg
               width="16"
@@ -114,10 +109,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 strokeLinecap="round"
               />
             </svg>
-            <span>KineticType</span>
+            <span className="max-sm:sr-only">KineticType</span>
           </span>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 min-w-0 max-sm:flex-1">
             <select
               aria-label="Keyboard Layout"
               value={activeUser.layout}
@@ -134,7 +129,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 }
                 onChangeLayout(val as KeyboardLayoutId);
               }}
-              className="field max-w-[148px] truncate"
+              className="field sm:max-w-[148px] max-sm:w-full min-w-0 truncate"
             >
               <optgroup label="Standard">
                 {BUILT_IN_STANDARD_LAYOUTS.map((l) => (
@@ -210,7 +205,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 min-w-0 max-sm:flex-1">
             <select
               aria-label="Active User Profile"
               value={activeUser.id}
@@ -219,7 +214,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 e.currentTarget.blur();
                 onSelectUser(nextId);
               }}
-              className="field max-w-[120px] truncate"
+              className="field sm:max-w-[120px] max-sm:w-full min-w-0 truncate"
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id} className="bg-surface">
@@ -307,34 +302,38 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <Trophy className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenLeaderboard();
-            }}
-            title="Worldwide +1 Leaderboard"
-            aria-label="Open worldwide leaderboard"
-            className="btn-icon"
-          >
-            <Globe2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          {isCloudEnabled && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenLeaderboard();
+                }}
+                title="Worldwide +1 Leaderboard"
+                aria-label="Open worldwide leaderboard"
+                className="btn-icon"
+              >
+                <Globe2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenAccount();
-            }}
-            title={cloudUser ? `Signed in as @${cloudUser.handle}` : 'Cloud Account'}
-            aria-label="Open cloud account"
-            className="btn-ghost px-2"
-          >
-            <User className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
-            {cloudUser && (
-              <span className="hidden lg:inline font-mono text-xs">@{cloudUser.handle}</span>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenAccount();
+                }}
+                title={cloudUser ? `Signed in as @${cloudUser.handle}` : 'Cloud Account'}
+                aria-label="Open cloud account"
+                className="btn-ghost px-2"
+              >
+                <User className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
+                {cloudUser && (
+                  <span className="hidden lg:inline font-mono text-xs">@{cloudUser.handle}</span>
+                )}
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -342,48 +341,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               e.currentTarget.blur();
               onOpenSupport();
             }}
-            title="Buy us a coffee / Donation jar"
+            title="Support this project"
             aria-label="Support KineticType CV"
             className="btn-icon"
           >
             <Coffee className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
           </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onExportBackup();
-            }}
-            title="Export JSON backup"
-            aria-label="Export JSON backup"
-            className="btn-icon"
-          >
-            <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              importInputRef.current?.click();
-            }}
-            title="Import JSON backup"
-            aria-label="Import JSON backup"
-            className="btn-icon"
-          >
-            <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept="application/json"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onImportBackup(f);
-              e.target.value = '';
-            }}
-            className="hidden"
-          />
         </div>
       </div>
     </header>

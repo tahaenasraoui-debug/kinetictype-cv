@@ -18,6 +18,15 @@ const FINGERTIP_MAP: { index: number; left: FingerId; right: FingerId }[] = [
   { index: 20, left: 'L-Pinky', right: 'R-Pinky' },
 ];
 
+/** A frame older than this cannot describe where the hands were at a keystroke. */
+const MAX_FRAME_AGE_MS = 250;
+
+/** How far (in key units) a fingertip may sit from the key's edge and still have struck it. */
+const MAX_STRIKE_GAP_KEYS = 1.5;
+
+/** Stricter limit when the hand that should have struck the key is out of view. */
+const MAX_STRIKE_GAP_OTHER_HAND_KEYS = 0.5;
+
 export class HandRingBuffer {
   private frames: HandLandmarkFrame[] = [];
   private maxCapacity: number;
@@ -43,6 +52,11 @@ export class HandRingBuffer {
 
   getLatestTimestamp(): number | null {
     return this.frames.length > 0 ? this.frames[this.frames.length - 1].timestamp : null;
+  }
+
+  isFreshAt(targetTs: number): boolean {
+    const latest = this.getLatestTimestamp();
+    return latest !== null && targetTs - latest <= MAX_FRAME_AGE_MS;
   }
 
   hasBracket(targetTs: number): boolean {
@@ -210,23 +224,46 @@ export function projectFingertips(
   return projections;
 }
 
+export type HandView = 'none' | 'off-keyboard' | 'one' | 'both';
+
+/** Summarizes whether the camera can see hands, and whether they are over the calibrated keys. */
+export function describeHandView(
+  frame: HandLandmarkFrame | null,
+  H: Matrix3x3 | null,
+  fineTune: CalibrationFineTune
+): HandView {
+  if (!frame || !H || (!frame.leftLandmarks && !frame.rightLandmarks)) return 'none';
+  const margin = 0.15;
+  const isOverKeys = (n: number) => n >= -margin && n <= 1 + margin;
+  const handsOverKeys = new Set(
+    projectFingertips(frame, H, fineTune)
+      .filter((p) => isOverKeys(p.normX) && isOverKeys(p.normY))
+      .map((p) => p.hand)
+  );
+  if (handsOverKeys.size === 0) return 'off-keyboard';
+  return handsOverKeys.size === 2 ? 'both' : 'one';
+}
+
 /**
  * Fuses 2D key-center distance (in key-width units) with downward z-dip velocity
  * to identify which physical finger struck the target key.
+ *
+ * Returns null when no visible fingertip is close enough to have struck it. Callers must treat
+ * that as unmeasured, never as a correct strike.
  */
 export function classifyStrikingFinger(
   targetKey: KeyDef,
   projections: FingertipProjection[],
   layoutScale: LayoutScale = { cols: 15, rows: 5 }
-): FingerId {
-  if (projections.length === 0) return targetKey.finger;
+): FingerId | null {
+  if (projections.length === 0) return null;
 
   const cx = targetKey.x + targetKey.w / 2;
   const cy = targetKey.y + targetKey.h / 2;
   const keyUnitW = 1 / Math.max(1, layoutScale.cols);
   const keyUnitH = 1 / Math.max(1, layoutScale.rows);
 
-  let bestFinger: FingerId = projections[0].finger;
+  let best: FingertipProjection = projections[0];
   let bestCost = Infinity;
 
   for (const p of projections) {
@@ -260,11 +297,18 @@ export function classifyStrikingFinger(
 
     if (cost < bestCost) {
       bestCost = cost;
-      bestFinger = p.finger;
+      best = p;
     }
   }
 
-  return bestFinger;
+  const expectedHand = targetKey.finger.startsWith('L-') ? 'Left' : 'Right';
+  const isThumbKey = targetKey.finger.endsWith('Thumb');
+  const expectedHandVisible = isThumbKey || projections.some((p) => p.hand === expectedHand);
+  const maxGap = expectedHandVisible ? MAX_STRIKE_GAP_KEYS : MAX_STRIKE_GAP_OTHER_HAND_KEYS;
+  const gapX = Math.max(0, Math.abs(best.normX - cx) - targetKey.w / 2) / keyUnitW;
+  const gapY = Math.max(0, Math.abs(best.normY - cy) - targetKey.h / 2) / keyUnitH;
+
+  return Math.hypot(gapX, gapY) <= maxGap ? best.finger : null;
 }
 
 /**

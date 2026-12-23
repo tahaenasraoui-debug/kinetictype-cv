@@ -3,6 +3,7 @@ import type { CalibrationFineTune, HandLandmarkFrame, Point3D } from '../types';
 import { computeHomography } from './homography';
 import { buildKeyboardKeys } from './qwertyLayout';
 import {
+  describeHandView,
   HandRingBuffer,
   assignHandLandmarks,
   classifyStrikingFinger,
@@ -88,6 +89,14 @@ describe('HandRingBuffer', () => {
     expect(mid!.leftLandmarks![8].y).toBeCloseTo(0.5, 5);
     expect(mid!.leftLandmarks![8].z).toBeCloseTo(0.02, 5);
     expect(mid!.rightLandmarks![8].x).toBeCloseTo(0.7, 5);
+  });
+
+  it('knows when its newest frame is too old to describe a keystroke', () => {
+    const buf = new HandRingBuffer(10);
+    expect(buf.isFreshAt(100)).toBe(false);
+    buf.push({ timestamp: 1000, leftLandmarks: null, rightLandmarks: null });
+    expect(buf.isFreshAt(1100)).toBe(true);
+    expect(buf.isFreshAt(3000)).toBe(false);
   });
 
   it('estimates downward z-velocity over the 45ms window before targetTs', () => {
@@ -198,8 +207,52 @@ describe('sensorFusion projection & classification', () => {
     expect(classifyStrikingFinger(keyF, projections)).toBe('L-Index');
   });
 
-  it('falls back to expected canonical finger when projections are empty', () => {
-    expect(classifyStrikingFinger(keyF, [])).toBe('L-Index');
+  it('says whether the camera can see hands over the keyboard', () => {
+    const over = makeHand({ 8: { x: 0.5, y: 0.5, z: 0 } });
+    const off = Array.from({ length: 21 }, () => ({ x: 3, y: 3, z: 0 }));
+    const view = (left: Point3D[] | null, right: Point3D[] | null) =>
+      describeHandView(
+        { timestamp: 0, leftLandmarks: left, rightLandmarks: right },
+        IDENTITY_H,
+        ZERO_FINE_TUNE
+      );
+    expect(view(null, null)).toBe('none');
+    expect(view(over, null)).toBe('one');
+    expect(view(over, over)).toBe('both');
+    expect(view(off, off)).toBe('off-keyboard');
+    expect(describeHandView(null, IDENTITY_H, ZERO_FINE_TUNE)).toBe('none');
+  });
+
+  it('reports no finger when no hand is visible', () => {
+    expect(classifyStrikingFinger(keyF, [])).toBeNull();
+  });
+
+  it('reports no finger when every visible fingertip is far from the struck key', () => {
+    const farAway = Object.fromEntries(
+      [4, 8, 12, 16, 20].map((i) => [i, { x: 0.95, y: 0.9, z: 0 }])
+    );
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: makeHand(farAway),
+      rightLandmarks: makeHand(farAway),
+    };
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE);
+    expect(classifyStrikingFinger(keyF, projections)).toBeNull();
+  });
+
+  it('does not blame the visible hand for a key the hidden hand struck', () => {
+    // Only the right hand is in frame, resting on J: one and a half keys from H, two from G.
+    const keyG = keys.find((k) => k.code === 'KeyG')!;
+    const keyJ = keys.find((k) => k.code === 'KeyJ')!;
+    const onJ = { x: keyJ.x + keyJ.w / 2, y: keyJ.y + keyJ.h / 2, z: 0 };
+    const frame: HandLandmarkFrame = {
+      timestamp: 200,
+      leftLandmarks: null,
+      rightLandmarks: makeHand({ 4: onJ, 8: onJ, 12: onJ, 16: onJ, 20: onJ }),
+    };
+    const projections = projectFingertips(frame, IDENTITY_H, ZERO_FINE_TUNE);
+    expect(classifyStrikingFinger(keyG, projections)).toBeNull();
+    expect(classifyStrikingFinger(keyJ, projections)).not.toBeNull();
   });
 
   it('clamps horizontal distance inside the wide Spacebar span', () => {

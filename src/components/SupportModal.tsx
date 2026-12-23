@@ -1,31 +1,38 @@
 import React from 'react';
-import { Coffee, ExternalLink, Heart, Server, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Coffee, ExternalLink, X } from 'lucide-react';
 
 export interface SupportModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const SUPPORT_CHANNELS = [
-  {
-    name: 'Buy Me a Coffee',
-    description: 'One-off coffee tip to keep servers fast and ad-free.',
-    href:
-      (import.meta.env.VITE_BUYMEACOFFEE_URL as string | undefined) || 'https://buymeacoffee.com',
-  },
-  {
-    name: 'Ko-fi Tip Jar',
-    description: 'Zero-platform-fee community tips for database & contest hosting.',
-    href: (import.meta.env.VITE_KOFI_URL as string | undefined) || 'https://ko-fi.com',
-  },
-  {
-    name: 'GitHub Sponsors',
-    description: 'Monthly open-source sponsorship for KineticType CV.',
-    href:
-      (import.meta.env.VITE_GITHUB_SPONSORS_URL as string | undefined) ||
-      'https://github.com/sponsors',
-  },
-];
+const REPO_URL = 'https://github.com/tahaenasraoui-debug/kinetictype-cv';
+
+/** Donation pages appear only when the build is given their address. */
+function getSupportLinks() {
+  const buyMeACoffee = import.meta.env.VITE_BUYMEACOFFEE_URL as string | undefined;
+  const koFi = import.meta.env.VITE_KOFI_URL as string | undefined;
+  const sponsors = import.meta.env.VITE_GITHUB_SPONSORS_URL as string | undefined;
+  return [
+    { name: 'Buy Me a Coffee', description: 'Send a one-off tip.', href: buyMeACoffee },
+    { name: 'Ko-fi', description: 'Send a one-off tip.', href: koFi },
+    {
+      name: 'GitHub Sponsors',
+      description: 'Sponsor development each month.',
+      href: sponsors,
+    },
+    {
+      name: 'Star the project on GitHub',
+      description: 'Helps other typists find it.',
+      href: REPO_URL,
+    },
+    {
+      name: 'Report a problem or suggest an idea',
+      description: 'Bug reports with your keyboard and browser help most.',
+      href: `${REPO_URL}/issues/new`,
+    },
+  ].filter((link): link is typeof link & { href: string } => Boolean(link.href));
+}
 
 export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
@@ -38,7 +45,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
       className="modal-backdrop"
       onClick={onClose}
     >
-      <div className="modal-panel max-w-lg space-y-6" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-panel max-w-lg space-y-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <Coffee className="w-5 h-5 text-accent shrink-0" strokeWidth={1.75} />
@@ -55,51 +62,28 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
         </div>
 
         <p className="text-sm text-body">
-          KineticType CV is free, privacy-first, and runs computer-vision tracking locally in your
-          browser. Community tips fund the cloud infrastructure with zero ads or tracking:
+          KineticType CV is free and open source. Hand tracking runs on your device, and camera
+          video never leaves it.
         </p>
 
-        <ul className="space-y-2.5 text-sm text-mute border-y border-hairline py-4">
-          <li className="flex items-center gap-2.5">
-            <Server className="w-4 h-4 text-accent shrink-0" strokeWidth={1.75} />
-            <span>Global +1 verified keystroke counters &amp; cross-device profile sync</span>
-          </li>
-          <li className="flex items-center gap-2.5">
-            <Trophy className="w-4 h-4 text-accent shrink-0" strokeWidth={1.75} />
-            <span>Codeforces-style Daily, Weekly &amp; Monthly multi-language contests</span>
-          </li>
-          <li className="flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-accent shrink-0" strokeWidth={1.75} />
-            <span>Anti-cheat verification &amp; public-domain book catalog hosting</span>
-          </li>
-        </ul>
-
-        <div className="space-y-2.5">
-          {SUPPORT_CHANNELS.map((ch) => (
-            <a
-              key={ch.name}
-              href={ch.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between gap-3 p-3.5 rounded-lg border border-hairline-strong bg-elevated hover:bg-card transition-colors"
-            >
-              <div>
-                <div className="text-sm font-medium text-ink flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-accent" strokeWidth={1.75} />
-                  <span>{ch.name}</span>
-                </div>
-                <div className="text-xs text-mute mt-0.5">{ch.description}</div>
-              </div>
-              <ExternalLink className="w-4 h-4 text-mute shrink-0" strokeWidth={1.75} />
-            </a>
+        <ul className="divide-y divide-hairline border-y border-hairline">
+          {getSupportLinks().map((link) => (
+            <li key={link.name}>
+              <a
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-lg hover:bg-elevated transition-colors"
+              >
+                <span>
+                  <span className="block text-sm font-medium text-ink">{link.name}</span>
+                  <span className="block text-xs text-mute mt-0.5">{link.description}</span>
+                </span>
+                <ExternalLink className="w-4 h-4 text-mute shrink-0" strokeWidth={1.75} />
+              </a>
+            </li>
           ))}
-        </div>
-
-        <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="btn-primary">
-            Back to typing
-          </button>
-        </div>
+        </ul>
       </div>
     </div>
   );

@@ -35,22 +35,23 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
   - Static memoized SVG keycaps paired with a dedicated 60 FPS `<canvas>` layer for fingertip dots and fading motion trails—eliminating per-frame React root re-renders.
   - 3-line smooth auto-scrolling prompt viewport, infinite word streaming in timed modes, optional Punctuation/Numbers modifiers, Code Auto-Indent, `Ctrl+Backspace` word deletion, Shadow Pacemaker caret, and Zen Focus Mode.
 - **Post-Run Diagnostics:**
+  - Scores a finger only when the camera saw it: hidden, off-keyboard or stale hands are reported as not seen, never as correct.
   - Separates Keystroke-Only runs (`N/A` for CV metrics) from CV-tracked runs so unmeasured metrics never pollute trends.
   - Tracks Backspace-proof accuracy, opposite-hand Shift compliance, actual Left vs. Right hand load, 10-finger performance & Same-Finger Bigram (SFB) matrix, keyboard-plane ulnar wrist alignment, and late-run fatigue spikes.
   - **Slow-Motion Mistake Skeleton Replay:** Projects your 21-landmark hand trajectories directly onto the 3:1 keyboard grid with `0.25×`/`0.5×`/`1×` playback controls, target key highlighting, and frame scrubber.
 - **Adaptive Drills, Multi-Profile Persistence & Offline PWA:**
   - Exponential weakness decay on mastered characters/bigrams so **Weakness drills** adapt over time.
-  - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import, and offline Service Worker caching (with `/v1/` API bypass).
+  - Per-profile layout & calibration storage, profile create/rename/delete, validated JSON backup export/import (in the profile dialog), and a precached Service Worker so typing works offline after one visit (with `/v1/` API bypass).
 - **Obsidian + Keybr Hybrid Design (`DESIGN.md`):**
-  - Quiet obsidian surfaces (`#07080a`–`#1a1b1e`) paired with crisp emerald (`#59d499`) focus accents, a live **Keybr-style Per-Key Mastery Strip** (`KeyMasteryStrip`) with one-click weakness drilling, and an **Obsidian-style `Ctrl/Cmd + K` Command Palette**.
+  - Quiet obsidian surfaces (`#07080a`–`#1a1b1e`) paired with crisp emerald (`#59d499`) focus accents, a **Keybr-style Per-Key Mastery Strip** (`KeyMasteryStrip`) that rates a key only after 5 measured strokes and drills any key you click, and an **Obsidian-style `Ctrl/Cmd + K` Command Palette**.
 - **Rich Practice Modes (Words, Themes, 8 Coding Languages, Open-Source Books & Compete):**
   - **2-Tier Practice Bar** unifying **Words** (`15s` / `30s` / `60s`, `50 words`, `Weakness drill`, `60` languages, Punctuation/Numbers), **Themes** (`6` curated domain packs), **Code** (`TypeScript`, `Python`, `Rust`, `JavaScript`, `Go`, `C++`, `SQL`, `Bash`), **Books** (`7` public-domain classics with chapter bookmarks & cloud sync), **Compete**, and **Custom text**.
 - **Custom Keyboard Sound Studio:**
   - `7` mechanical switch & typewriter synthesis presets (`Classic Coach`, `Cherry MX Blue`, `Cherry MX Brown`, `Gateron Ink Black`, `Holy Panda`, `Topre 45g`, `Mechanical Typewriter`), per-key Space/Enter/Backspace tuning, **MP3/WAV/OGG file import** persisted in IndexedDB, and **microphone recording** with automatic PCM silence trimming.
-- **Worldwide `+1` Camera-Only Leaderboard, Contests & Live Global Stats:**
+- **Worldwide `+1` Camera-Only Leaderboard, Contests & Live Global Stats** *(needs the API; hidden unless `VITE_API_BASE_URL` is set at build time)*:
   - **Camera-Only Anti-Cheat & `+1` Global Counter:** Excludes Keystroke-Only runs and simulated hands (`demo_mode`), checks trusted events, CV coverage (`>= 75%`), IKI cadence, burst anomalies, WPM bounds, and physical finger travel before crediting global `+1` keystrokes via striped counters and idempotency keys.
   - **Codeforces-Style Competitions:** Deterministic **Daily (`Div. 3`)**, **Weekly (`Div. 2`)**, and **Monthly (`Div. 1`)** rounds per language with escalating lexical rarity, punctuation/digits, and Elo rating updates.
-  - **Live Telemetry Ribbon & Donation Jar:** Real-time **Online users**, **Global `+1` keys**, **Personal & Everyone Hours Practiced**, **Top global percentile (`Top X%`)**, plus a **Buy Us a Coffee** modal & fail-closed HMAC-SHA256 webhook attribution endpoint.
+  - **Live Telemetry Ribbon & Donation Jar:** Real-time **Online users**, **Global `+1` keys**, **Personal & Everyone Hours Practiced**, **Top global percentile (`Top X%`)**, plus an optional donation dialog (links appear when `VITE_BUYMEACOFFEE_URL`, `VITE_KOFI_URL` or `VITE_GITHUB_SPONSORS_URL` is set) & fail-closed HMAC-SHA256 webhook attribution endpoint.
 
 ## Screenshots
 
@@ -81,7 +82,7 @@ Real-time browser touch-typing coach combining 60 FPS MediaPipe hand tracking (`
 - **Backend & Persistence:** Node.js built-in HTTP server + `node:sqlite` (`DatabaseSync`), Server-Sent Events (`/v1/stats/stream`), PostgreSQL 16 schema & Docker Compose runtime
 - **Security (OWASP Top 10:2025):** `scrypt` password hashing (`timingSafeEqual`), `HttpOnly; SameSite=Lax` cookies, synchronizer `X-CSRF-Token`, fail-closed HMAC-SHA256 webhooks, strict CORS allowlist & CSP headers
 - **Math & Geometry:** Custom 4-point & least-squares DLT 3×3 Homography Solver, Temporal Ring-Buffer Interpolation
-- **Quality & Testing:** Vitest (`19` test files, `104` tests), Testing Library (jsdom), Oxlint, Prettier
+- **Quality & Testing:** Vitest (`23` test files, `135` tests), Testing Library (jsdom), Oxlint, Prettier
 
 ## Project Structure
 
@@ -124,12 +125,12 @@ kinetictype-cv/
     │   ├── CommandPaletteModal.tsx# Obsidian-style Ctrl/Cmd + K quick switcher
     │   ├── CompetitionsModal.tsx  # Daily / Weekly / Monthly rounds & standings
     │   ├── CustomTextModal.tsx    # Custom drill text / snippet modal
-    │   ├── GlobalStatsBar.tsx     # Online users, +1 keys, hours & top percentile
+    │   ├── GlobalStatsBar.tsx     # Local practice totals, or live global stats
     │   ├── HeaderBar.tsx          # Layout, profile, audio, competitions & links
     │   ├── KeyMasteryStrip.tsx    # Keybr-inspired live per-key mastery bar
     │   ├── LayoutEditorModal.tsx  # Visual editor, VIA/Vial/ZMK importer & scanner
     │   ├── LeaderboardModal.tsx   # Worldwide +1 Keys / WPM / Rating leaderboard
-    │   ├── ProfileModal.tsx       # Create, rename & delete typist profiles
+    │   ├── ProfileModal.tsx       # Create, rename, back up & delete profiles
     │   ├── ProgressModal.tsx      # Longitudinal CV-filtered trend charts & log
     │   ├── SoundStudioModal.tsx   # 7 switch presets, MP3 import & mic recorder
     │   ├── SupportModal.tsx       # Buy Me a Coffee / donation jar
@@ -138,6 +139,9 @@ kinetictype-cv/
     │   ├── VirtualKeyboard.tsx    # Memoized SVG keys + 60 FPS canvas trail overlay
     │   └── WebcamPip.tsx          # In-flow hand tracking preview with skeleton overlay
     ├── hooks/
+    │   ├── useCloudSession.ts     # Account & live stats polling, off without an API
+    │   ├── useDialogFocus.ts      # Dialog focus trap & focus return
+    │   ├── useHandView.ts         # What the camera can currently see
     │   ├── useHandTracker.ts      # MediaPipe HandLandmarker, device picker & Demo CV
     │   └── useTypingSession.ts    # Keystroke capture, IME/AltGr & deferred CV fusion
     └── utils/
@@ -151,6 +155,7 @@ kinetictype-cv/
         ├── demoHandSimulator.ts   # Zero-hardware 21-landmark hand motion simulator
         ├── drillGenerator.ts      # 8 coding langs, themes, books, contests & drills
         ├── homography.ts          # DLT 3x3 solver, least-squares, H^-1 & auto-snap
+        ├── keyMastery.ts          # Per-key accuracy & mastery thresholds
         ├── keyboardScanner.ts     # Photo/frame perspective rectify & keycap detector
         ├── languageWords.ts       # Offline word banks for all 60 APITube languages
         ├── layoutImporters.ts     # VIA, Vial .vil, ZMK .keymap & KLE JSON parsers
@@ -199,6 +204,12 @@ npm run server:dev
 npm run dev
 ```
 
+Production builds hide accounts, leaderboards and contests, and make no API requests, unless you set the API address:
+
+```bash
+VITE_API_BASE_URL=https://api.example.com npm run build   # use / for the same origin
+```
+
 Or run via Docker:
 
 ```bash
@@ -234,6 +245,7 @@ npm audit --omit=dev
 | :--- | :--- |
 | `Ctrl/Cmd + K` | Open Obsidian-style Command Palette |
 | `Esc` or `Tab + Enter` | Instant restart (or close open modal) |
+| `Tab` | Move focus when not typing; types a tab where a code or custom prompt has one |
 | `Ctrl/Cmd + Backspace` | Delete previous word |
 | `Ctrl/Cmd + Shift + C` | Toggle Projective Calibration Studio |
 | `Ctrl/Cmd + Shift + Z` | Toggle Zen Focus Mode |

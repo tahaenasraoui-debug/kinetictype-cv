@@ -650,6 +650,7 @@ const HANGUL_COMPAT_INITIALS = [
 ] as const;
 
 export function findExactKeyMatchForChar(keys: KeyDef[], char: string): KeyDef | undefined {
+  if (char === '\t') return findKeyByCode(keys, 'Tab');
   const direct = keys.find((item) => item.chars.includes(char));
   if (direct) return direct;
 

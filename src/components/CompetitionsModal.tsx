@@ -8,6 +8,7 @@ import { APITUBE_LANGUAGES } from '../utils/languageWords';
 export interface CompetitionsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isCloudEnabled: boolean;
   language: LanguageCode;
   activeCadence: ContestCadence;
   onChangeLanguage: (language: LanguageCode) => void;
@@ -17,6 +18,7 @@ export interface CompetitionsModalProps {
 export const CompetitionsModal: React.FC<CompetitionsModalProps> = ({
   isOpen,
   onClose,
+  isCloudEnabled,
   language,
   activeCadence,
   onChangeLanguage,
@@ -29,7 +31,7 @@ export const CompetitionsModal: React.FC<CompetitionsModalProps> = ({
   const contests = useMemo(() => getAllActiveContests(language), [language]);
 
   useEffect(() => {
-    if (!isOpen || isTestRuntime()) return;
+    if (!isOpen || !isCloudEnabled || isTestRuntime()) return;
     let mounted = true;
     void fetchCurrentContests(language).then((res) => {
       if (mounted && res.ok) {
@@ -39,7 +41,7 @@ export const CompetitionsModal: React.FC<CompetitionsModalProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isOpen, language]);
+  }, [isOpen, isCloudEnabled, language]);
 
   if (!isOpen) return null;
 
@@ -78,13 +80,13 @@ export const CompetitionsModal: React.FC<CompetitionsModalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-y border-hairline py-3.5">
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-w-0 max-w-full items-center gap-2 text-sm">
             <span className="text-mute">Contest language:</span>
             <select
               aria-label="Contest language"
               value={language}
               onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
-              className="field max-w-[240px]"
+              className="field min-w-0 flex-1 max-w-[240px]"
             >
               {APITUBE_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code} className="bg-surface">
@@ -98,7 +100,11 @@ export const CompetitionsModal: React.FC<CompetitionsModalProps> = ({
 
           <span className="text-xs text-accent inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>Ranked standings require physical webcam tracking</span>
+            <span>
+              {isCloudEnabled
+                ? 'Ranked standings require physical webcam tracking'
+                : 'Everyone gets the same text. Results stay in your history.'}
+            </span>
           </span>
         </div>
 

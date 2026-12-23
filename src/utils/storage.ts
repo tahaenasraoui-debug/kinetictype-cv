@@ -9,6 +9,7 @@ import type {
   DrillOptions,
   KeyboardGeometryPreset,
   KeyboardLayoutId,
+  KeyStat,
   SessionSummary,
   SoundPresetId,
   SoundSettings,
@@ -118,6 +119,7 @@ const finiteNum = (val: unknown, fallback: number): number =>
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_WEAKNESS_MAP_ENTRIES = 500;
+const SINGLE_LETTER = /^\p{L}$/u;
 
 function stripForbiddenKeys<T extends Record<string, unknown>>(obj: T): T {
   const clean: Record<string, unknown> = {};
@@ -139,6 +141,21 @@ function sanitizeNumericMap(raw: unknown): Record<string, number> {
     out[key] = val;
     count += 1;
     if (count >= MAX_WEAKNESS_MAP_ENTRIES) break;
+  }
+  return out;
+}
+
+function sanitizeKeyStats(raw: unknown): Record<string, KeyStat> {
+  const out: Record<string, KeyStat> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, val] of Object.entries(raw).slice(0, MAX_WEAKNESS_MAP_ENTRIES)) {
+    if (!SINGLE_LETTER.test(key) || !val || typeof val !== 'object') continue;
+    const stat = val as Partial<KeyStat>;
+    out[key] = {
+      hits: Math.max(0, finiteNum(stat.hits, 0)),
+      misses: Math.max(0, finiteNum(stat.misses, 0)),
+      totalMs: Math.max(0, finiteNum(stat.totalMs, 0)),
+    };
   }
   return out;
 }
@@ -292,6 +309,7 @@ function normalizeProfile(
     sessions,
     weakChars: sanitizeNumericMap(u.weakChars),
     weakBigrams: sanitizeNumericMap(u.weakBigrams),
+    keyStats: sanitizeKeyStats(u.keyStats),
     bookProgress: sanitizeBookProgress(u.bookProgress),
   };
 }
@@ -324,6 +342,7 @@ export function createDefaultProfile(
     sessions: [],
     weakChars: {},
     weakBigrams: {},
+    keyStats: {},
     bookProgress: {},
   };
 }
@@ -407,6 +426,10 @@ export function validateImportedState(
           rawOpts.contestCadence && VALID_CONTEST_CADENCES.has(rawOpts.contestCadence)
             ? rawOpts.contestCadence
             : DEFAULT_DRILL_OPTIONS.contestCadence,
+        focusKey:
+          typeof rawOpts.focusKey === 'string' && SINGLE_LETTER.test(rawOpts.focusKey)
+            ? rawOpts.focusKey
+            : null,
       },
       customLayouts,
       soundSettings: normalizeSoundSettings(parsed.soundSettings),
@@ -490,7 +513,9 @@ export function resetProfileWeaknesses(
 ): PersistedAppState {
   return {
     ...state,
-    users: state.users.map((u) => (u.id === userId ? { ...u, weakChars: {}, weakBigrams: {} } : u)),
+    users: state.users.map((u) =>
+      u.id === userId ? { ...u, weakChars: {}, weakBigrams: {}, keyStats: {} } : u
+    ),
   };
 }
 

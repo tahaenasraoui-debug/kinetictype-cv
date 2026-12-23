@@ -65,6 +65,60 @@ describe('sessionAnalytics', () => {
     expect(summary.accuracyPct).toBe(75);
   });
 
+  it('scores finger form as unmeasured, not perfect, when tracking saw no strike', () => {
+    const rawRecords = [makeRecord('f', { hasVision: false })];
+    const { summary } = computeSessionSummary({
+      mode: '30s',
+      layout: 'QWERTY_ANSI',
+      durationSec: 5,
+      hasVision: true,
+      rawRecords,
+      finalCharRecords: rawRecords,
+      homeDriftSamples: [],
+      ulnarSamples: [],
+      prevWeakChars: {},
+      prevWeakBigrams: {},
+    });
+    expect(summary.formCompliancePct).toBeNull();
+    expect(summary.efficiencyRatio).toBeNull();
+  });
+
+  it('does not credit auto-inserted indentation as typed speed', () => {
+    const typed = Array.from({ length: 50 }, () => makeRecord('f'));
+    const indent = Array.from({ length: 50 }, () => makeRecord(' ', { isAutoInserted: true }));
+    const { summary } = computeSessionSummary({
+      mode: 'code_py',
+      layout: 'QWERTY_ANSI',
+      durationSec: 60,
+      hasVision: false,
+      rawRecords: typed,
+      finalCharRecords: [...typed, ...indent],
+      homeDriftSamples: [],
+      ulnarSamples: [],
+      prevWeakChars: {},
+      prevWeakBigrams: {},
+    });
+    expect(summary.netWpm).toBe(10);
+  });
+
+  it('tracks weak letters in every script, not only a-z', () => {
+    const miss = (char: string) => makeRecord(char, { isCharCorrect: false, typedChar: 'x' });
+    const rawRecords = [miss('س'), miss('ж'), miss('ñ'), miss('क'), miss('7')];
+    const { updatedWeakChars } = computeSessionSummary({
+      mode: '30s',
+      layout: 'QWERTY_ANSI',
+      durationSec: 5,
+      hasVision: false,
+      rawRecords,
+      finalCharRecords: rawRecords,
+      homeDriftSamples: [],
+      ulnarSamples: [],
+      prevWeakChars: {},
+      prevWeakBigrams: {},
+    });
+    expect(Object.keys(updatedWeakChars).sort()).toEqual(['ñ', 'ж', 'س', 'क'].sort());
+  });
+
   it('computes hand balance from detectedFinger in CV mode and identifies bad habits', () => {
     // Expected right-hand key 'j' struck by left index finger 'L-Index'
     const rawRecords = [

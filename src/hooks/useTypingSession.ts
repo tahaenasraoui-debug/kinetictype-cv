@@ -27,7 +27,13 @@ import {
   isTimedDrillMode,
 } from '../utils/drillGenerator';
 import type { Matrix3x3 } from '../utils/homography';
-import { findKeyByCode, findKeyForChar, getExpectedShiftHand } from '../utils/qwertyLayout';
+import { updateKeyStats } from '../utils/keyMastery';
+import {
+  findExactKeyMatchForChar,
+  findKeyByCode,
+  findKeyForChar,
+  getExpectedShiftHand,
+} from '../utils/qwertyLayout';
 import {
   HandRingBuffer,
   classifyStrikingFinger,
@@ -72,8 +78,7 @@ export interface UseTypingSessionOptions {
   onSessionComplete: (
     summary: SessionSummary,
     practicedSec: number,
-    updatedWeakChars: Record<string, number>,
-    updatedWeakBigrams: Record<string, number>,
+    adaptive: Pick<UserProfile, 'weakChars' | 'weakBigrams' | 'keyStats'>,
     telemetryBatch?: TelemetryBatchPayload
   ) => void;
   onPartialPractice: (practicedSec: number) => void;
@@ -88,6 +93,16 @@ const EMPTY_LIVE_STATS = {
   shiftTotal: 0,
   shiftCorrect: 0,
 };
+
+const FORM_FIELD_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+const ACTIVATABLE_SELECTOR = 'button, a[href], summary, [role="button"]';
+
+/** Keys pressed just after a run ends are leftover typing, not intent to scroll or click. */
+const FINISH_GRACE_MS = 700;
+
+function acceptsLineBreaks(m: DrillMode): boolean {
+  return isCodeDrillMode(m) || m === 'custom';
+}
 
 function isTimedMode(m: DrillMode): boolean {
   return isTimedDrillMode(m);
@@ -146,7 +161,8 @@ export function useTypingSession({
   const lastShiftCodeRef = useRef<'ShiftLeft' | 'ShiftRight' | null>(null);
   const homeDriftSamplesRef = useRef<number[]>([]);
   const ulnarSamplesRef = useRef<number[]>([]);
-  const tabPressedAtRef = useRef<number>(0);
+  const tabPressedAtRef = useRef<number>(-Infinity);
+  const finishedAtRef = useRef<number>(-Infinity);
   const pendingRefinementsRef = useRef<Set<PendingRefinement>>(new Set());
   const prevUserIdRef = useRef<string>(activeUser.id);
 
@@ -161,7 +177,7 @@ export function useTypingSession({
   const syncLiveStats = useCallback(() => {
     let charCorrect = 0;
     for (const r of charRecordsRef.current) {
-      if (r.isCharCorrect) charCorrect += 1;
+      if (r.isCharCorrect && !r.isAutoInserted) charCorrect += 1;
     }
 
     const raw = rawRecordsRef.current;
@@ -297,6 +313,7 @@ export function useTypingSession({
     (finalDurationSec: number) => {
       if (runStatusRef.current === 'finished') return;
       runStatusRef.current = 'finished';
+      finishedAtRef.current = performance.now();
       setRunStatus('finished');
 
       // Synchronously flush any buffered 50ms CV interpolations before computing analytics
@@ -321,7 +338,7 @@ export function useTypingSession({
         prevWeakBigrams: activeUser.weakBigrams,
       });
 
-      const hasRealCamera = trackerStatus === 'active' && hasVision && !isDemoMode;
+      const hasRealCamera = trackerStatus === 'active' && !isDemoMode;
       const antiCheat = evaluateRunAntiCheat({
         hasRealCamera,
         isDemoMode,
@@ -371,8 +388,11 @@ export function useTypingSession({
       onSessionComplete(
         enrichedSummary,
         safeElapsed,
-        updatedWeakChars,
-        updatedWeakBigrams,
+        {
+          weakChars: updatedWeakChars,
+          weakBigrams: updatedWeakBigrams,
+          keyStats: updateKeyStats(activeUser.keyStats ?? {}, rawRecs),
+        },
         telemetryBatch
       );
     },
@@ -440,6 +460,11 @@ export function useTypingSession({
         startTimeMsRef.current = now;
         setRunStatus('running');
         setStartTimeMs(now);
+        // Space must reach the prompt, not a control that still holds focus
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.matches(ACTIVATABLE_SELECTOR)) {
+          focused.blur();
+        }
       }
 
       const currentPrompt = promptTextRef.current;
@@ -473,23 +498,25 @@ export function useTypingSession({
         travelDistanceKeys: number;
         replayFrames?: HandLandmarkFrame[];
       } => {
-        const interpFrame = ringBufferRef.current.interpolateAt(ts);
-        if (!hasVision || !interpFrame || !homography) {
-          return {
-            hasFrame: false,
-            detectedFinger: expectedFinger,
-            isFingerCorrect: true,
-            fingerPos: {
-              x: evalKey.x + evalKey.w / 2,
-              y: evalKey.y + evalKey.h / 2,
-            },
-            travelDistanceKeys: 0,
-          };
-        }
+        const unmeasured = {
+          hasFrame: false,
+          detectedFinger: expectedFinger,
+          isFingerCorrect: true,
+          fingerPos: {
+            x: evalKey.x + evalKey.w / 2,
+            y: evalKey.y + evalKey.h / 2,
+          },
+          travelDistanceKeys: 0,
+        };
+        const interpFrame = ringBufferRef.current.isFreshAt(ts)
+          ? ringBufferRef.current.interpolateAt(ts)
+          : null;
+        if (!hasVision || !interpFrame || !homography) return unmeasured;
 
         const zVels = ringBufferRef.current.estimateZVelocities(ts);
         const projections = projectFingertips(interpFrame, homography, fineTune, zVels);
         const detected = classifyStrikingFinger(evalKey, projections, layoutScale);
+        if (detected === null) return unmeasured;
         const matchProj = projections.find((p) => p.finger === detected);
         const fingerPos: Point2D = matchProj
           ? { x: matchProj.normX, y: matchProj.normY }
@@ -596,12 +623,11 @@ export function useTypingSession({
           refine: () => {
             if (!ringBufferRef.current.hasBracket(visionTs)) return;
             const refined = evaluateVisionAt(visionTs);
-            if (!refined.hasFrame) return;
             record.detectedFinger = refined.detectedFinger;
             record.isFingerCorrect = refined.isFingerCorrect;
             record.travelDistanceKeys = refined.travelDistanceKeys;
             record.replayFrames = refined.replayFrames;
-            record.hasVision = true;
+            record.hasVision = refined.hasFrame;
           },
         };
         pendingItem.timerId = window.setTimeout(
@@ -622,7 +648,7 @@ export function useTypingSession({
 
       let nextTyped = typedTextRef.current + typedChar;
 
-      // Auto-indent leading spaces on newline in code modes
+      // Auto-indent leading whitespace on newline in code modes
       if (
         typedChar === '\n' &&
         isCharCorrect &&
@@ -630,13 +656,15 @@ export function useTypingSession({
         isCodeDrillMode(mode)
       ) {
         let cursor = targetIdx + 1;
-        while (cursor < currentPrompt.length && currentPrompt[cursor] === ' ') {
-          const spaceKey = findKeyForChar(keys, ' ');
+        while (cursor < currentPrompt.length && /[ \t]/.test(currentPrompt[cursor])) {
+          const indentChar = currentPrompt[cursor];
+          const spaceKey = findKeyForChar(keys, indentChar);
           const indentRec: KeystrokeEventRecord = {
             timestamp: now,
-            expectedChar: ' ',
-            typedChar: ' ',
+            expectedChar: indentChar,
+            typedChar: indentChar,
             isCharCorrect: true,
+            isAutoInserted: true,
             keyDef: spaceKey,
             actualKeyDef: spaceKey,
             expectedFinger: spaceKey.finger,
@@ -649,7 +677,7 @@ export function useTypingSession({
             isSameFingerBigram: false,
           };
           charRecordsRef.current.push(indentRec);
-          nextTyped += ' ';
+          nextTyped += indentChar;
           cursor += 1;
         }
       }
@@ -726,9 +754,17 @@ export function useTypingSession({
       if (
         !isTypingSink &&
         targetEl &&
-        (targetEl.tagName === 'INPUT' ||
-          targetEl.tagName === 'TEXTAREA' ||
-          targetEl.isContentEditable)
+        (FORM_FIELD_TAGS.has(targetEl.tagName) || targetEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      const isActivationKey = e.key === ' ' || e.key === 'Enter';
+      if (
+        isActivationKey &&
+        runStatusRef.current !== 'running' &&
+        targetEl instanceof Element &&
+        targetEl.closest(ACTIVATABLE_SELECTOR)
       ) {
         return;
       }
@@ -753,19 +789,32 @@ export function useTypingSession({
         return;
       }
 
+      // Tab belongs to the browser except mid-run, where it types a tab or arms Tab+Enter restart
       if (e.key === 'Tab') {
+        if (runStatusRef.current !== 'running' || e.shiftKey) return;
         e.preventDefault();
+        const nextChar = promptTextRef.current[charRecordsRef.current.length];
+        if (nextChar === '\t' && acceptsLineBreaks(mode)) {
+          commitTypedChar('\t', e.code, false, e.isTrusted);
+          return;
+        }
         tabPressedAtRef.current = performance.now();
         return;
       }
 
       if (e.key === 'Enter' && performance.now() - tabPressedAtRef.current < 800) {
         e.preventDefault();
+        tabPressedAtRef.current = -Infinity;
         resetTest();
         return;
       }
 
-      if (runStatusRef.current === 'finished') return;
+      if (runStatusRef.current === 'finished') {
+        if (isActivationKey && performance.now() - finishedAtRef.current < FINISH_GRACE_MS) {
+          e.preventDefault();
+        }
+        return;
+      }
 
       // Track active Shift key side for Shift-hand coaching
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -810,7 +859,7 @@ export function useTypingSession({
       }
 
       let typedChar = '';
-      if (e.key === 'Enter' && (isCodeDrillMode(mode) || mode === 'custom')) {
+      if (e.key === 'Enter' && acceptsLineBreaks(mode)) {
         typedChar = '\n';
       } else if (e.key.length === 1) {
         typedChar = e.key;
@@ -860,7 +909,7 @@ export function useTypingSession({
 
   const nextTargetKey = useMemo(() => {
     if (runStatus === 'finished' || typedText.length >= promptText.length) return null;
-    return findKeyForChar(keys, promptText[typedText.length]);
+    return findExactKeyMatchForChar(keys, promptText[typedText.length]) ?? null;
   }, [runStatus, typedText.length, promptText, keys]);
 
   return {

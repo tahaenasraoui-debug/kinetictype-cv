@@ -27,6 +27,7 @@ import { THEME_PACKS } from '../utils/themePacks';
 export interface CommandPaletteModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isCloudEnabled: boolean;
   onSelectDrillMode: (mode: DrillMode) => void;
   onSelectTheme: (themeId: ThemePackId) => void;
   onSelectBook: (bookId: string) => void;
@@ -45,6 +46,8 @@ export interface CommandPaletteModalProps {
   onToggleZen: () => void;
 }
 
+const CLOUD_COMMAND_IDS = new Set(['comp-lb', 'comp-account']);
+
 interface PaletteCommand {
   id: string;
   group: string;
@@ -57,6 +60,7 @@ interface PaletteCommand {
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   isOpen,
   onClose,
+  isCloudEnabled,
   onSelectDrillMode,
   onSelectTheme,
   onSelectBook,
@@ -208,7 +212,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'ws-support',
         group: 'Community',
-        label: 'Buy Us a Coffee / Donation Jar',
+        label: 'Support This Project',
         icon: <Coffee className="w-4 h-4 text-accent" strokeWidth={1.75} />,
         run: onOpenSupport,
       },
@@ -256,8 +260,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         run: onOpenAccount,
       },
     ];
-    return cmds;
+    return isCloudEnabled ? cmds : cmds.filter((c) => !CLOUD_COMMAND_IDS.has(c.id));
   }, [
+    isCloudEnabled,
     onOpenAccount,
     onOpenCalibration,
     onOpenCompetitions,

@@ -116,7 +116,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <div>
             <div className="text-mute">Online Now</div>
             <div className="text-base font-semibold text-ink mt-0.5">
-              {liveStats ? liveStats.onlineUsers : 1}
+              {liveStats ? liveStats.onlineUsers : 'Offline'}
             </div>
           </div>
           <div>
@@ -158,11 +158,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
         {errorMsg ? (
           <div className="p-4 rounded-lg border border-hairline-strong bg-elevated text-sm text-mute space-y-1">
-            <p className="text-ink font-medium">Backend leaderboard offline</p>
+            <p className="text-ink font-medium">The leaderboard can’t be reached right now</p>
             <p className="text-xs">
-              Start the local API (`npm run server:dev`) to view live worldwide standings. Your
-              local camera-verified total ({localVerifiedKeys.toLocaleString()} keys) is saved
-              locally.
+              Try again in a few minutes. Your own total of {localVerifiedKeys.toLocaleString()}{' '}
+              camera-verified keys is safe in this browser.
             </p>
           </div>
         ) : isLoading && rows.length === 0 ? (

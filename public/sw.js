@@ -1,70 +1,73 @@
-const CACHE_NAME = 'kinetictype-cv-v1';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg'];
-const CACHE_FIRST_HOSTS = new Set([
-  'cdn.jsdelivr.net',
-  'storage.googleapis.com',
-  'fonts.googleapis.com',
-  'fonts.gstatic.com',
-]);
+// The build fills in these two values (see precacheServiceWorker in vite.config.ts).
+const VERSION = '__VERSION__';
+const PRECACHE = ['__PRECACHE__'];
+
+const SHELL_CACHE = `kinetictype-cv-shell-${VERSION}`;
+// Kept across releases: the hand-tracking runtime and model are large and their URLs are versioned.
+const VISION_CACHE = 'kinetictype-cv-vision-v1';
+// Some servers send "Vary: Origin", which would stop module scripts matching their cached copy.
+const MATCH = { ignoreVary: true };
+const VISION_HOSTS = new Set(['cdn.jsdelivr.net', 'storage.googleapis.com']);
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
-  );
-  self.skipWaiting();
+  // If any file fails, the install fails and the previous version keeps working offline.
+  // No skipWaiting: pages still open on the old version keep the files they were built with.
+  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE)));
 });
 
 self.addEventListener('activate', (event) => {
+  const keep = new Set([SHELL_CACHE, VISION_CACHE]);
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => name.startsWith('kinetictype-cv-') && !keep.has(name))
+            .map((name) => caches.delete(name))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request, MATCH);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok || response.type === 'opaque') {
+    cache.put(request, response.clone()).catch(() => {});
+  }
+  return response;
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone()).catch(() => {});
+    return response;
+  } catch {
+    const cached =
+      (await cache.match(request, MATCH)) ??
+      (request.mode === 'navigate' ? await cache.match('./index.html', MATCH) : undefined);
+    return cached ?? Response.error();
+  }
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.pathname.startsWith('/v1/')) return;
-
-  if (CACHE_FIRST_HOSTS.has(url.hostname)) {
-    event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        const response = await fetch(request);
-        if (response.ok || response.type === 'opaque') {
-          cache.put(request, response.clone()).catch(() => {});
-        }
-        return response;
-      })
-    );
+  if (VISION_HOSTS.has(url.hostname)) {
+    event.respondWith(cacheFirst(request, VISION_CACHE));
     return;
   }
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/v1/')) return;
 
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          if (request.mode === 'navigate') {
-            return caches.match('./index.html');
-          }
-          return Response.error();
-        })
-    );
-  }
+  // Hashed files never change, so the cached copy is always right
+  const isHashedAsset = url.pathname.includes('/assets/');
+  event.respondWith(isHashedAsset ? cacheFirst(request, SHELL_CACHE) : networkFirst(request));
 });

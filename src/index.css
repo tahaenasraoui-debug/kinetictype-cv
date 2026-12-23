@@ -1,4 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
 @import 'tailwindcss';
 
 @theme {
@@ -37,6 +41,9 @@
     color-scheme: dark;
     scroll-padding-top: 5rem;
     overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
@@ -135,8 +142,10 @@
     color: var(--color-on-primary);
   }
 
-  .btn-primary:hover:not(:disabled) {
-    background-color: var(--color-primary-hover);
+  @media (hover: hover) {
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--color-primary-hover);
+    }
   }
 
   .btn-secondary {
@@ -145,8 +154,10 @@
     color: var(--color-ink);
   }
 
-  .btn-secondary:hover:not(:disabled) {
-    background-color: var(--color-card);
+  @media (hover: hover) {
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--color-card);
+    }
   }
 
   .btn-ghost {
@@ -155,9 +166,11 @@
     color: var(--color-mute);
   }
 
-  .btn-ghost:hover:not(:disabled) {
-    background-color: var(--color-elevated);
-    color: var(--color-ink);
+  @media (hover: hover) {
+    .btn-ghost:hover:not(:disabled) {
+      background-color: var(--color-elevated);
+      color: var(--color-ink);
+    }
   }
 
   .btn-icon {
@@ -175,9 +188,11 @@
     user-select: none;
   }
 
-  .btn-icon:hover:not(:disabled) {
-    background-color: var(--color-elevated);
-    color: var(--color-ink);
+  @media (hover: hover) {
+    .btn-icon:hover:not(:disabled) {
+      background-color: var(--color-elevated);
+      color: var(--color-ink);
+    }
   }
 
   .btn-toggle {
@@ -187,9 +202,11 @@
     color: var(--color-mute);
   }
 
-  .btn-toggle:hover:not(:disabled) {
-    background-color: var(--color-elevated);
-    color: var(--color-ink);
+  @media (hover: hover) {
+    .btn-toggle:hover:not(:disabled) {
+      background-color: var(--color-elevated);
+      color: var(--color-ink);
+    }
   }
 
   .btn-toggle-active {
@@ -205,9 +222,11 @@
     color: var(--color-mute);
   }
 
-  .btn-tab:hover:not(:disabled) {
-    background-color: var(--color-elevated);
-    color: var(--color-ink);
+  @media (hover: hover) {
+    .btn-tab:hover:not(:disabled) {
+      background-color: var(--color-elevated);
+      color: var(--color-ink);
+    }
   }
 
   .btn-tab-active {
@@ -222,8 +241,10 @@
     color: var(--color-danger);
   }
 
-  .btn-danger:hover:not(:disabled) {
-    background-color: rgba(255, 97, 97, 0.22);
+  @media (hover: hover) {
+    .btn-danger:hover:not(:disabled) {
+      background-color: rgba(255, 97, 97, 0.22);
+    }
   }
 
   .btn-primary:active:not(:disabled),
@@ -268,8 +289,10 @@
     color: var(--color-ash);
   }
 
-  .field:hover:not(:disabled) {
-    background-color: var(--color-card);
+  @media (hover: hover) {
+    .field:hover:not(:disabled) {
+      background-color: var(--color-card);
+    }
   }
 
   .field:focus {
@@ -292,6 +315,23 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-size: 0.75rem;
     color: var(--color-body);
+  }
+
+  .kt-header {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .kt-footer {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .kt-mastery-key {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  [role='dialog']:focus {
+    outline: none;
   }
 
   .modal-backdrop {
@@ -354,6 +394,28 @@
   .btn-icon {
     width: 2.75rem;
     height: 2.75rem;
+  }
+
+  .kt-mastery-key {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+
+/* On phones each group of controls is one swipeable row, so the prompt stays on the first screen */
+@media (max-width: 639px) {
+  .kt-control-row {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 3px;
+    margin: -3px;
+  }
+
+  .kt-control-row > * {
+    flex-shrink: 0;
   }
 }
 

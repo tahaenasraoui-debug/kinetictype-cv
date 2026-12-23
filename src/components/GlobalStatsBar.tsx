@@ -4,6 +4,7 @@ import type { CloudUser, LiveStatsResponse } from '../utils/apiClient';
 import { formatHours } from '../utils/uiHelpers';
 
 export interface GlobalStatsBarProps {
+  isCloudEnabled: boolean;
   liveStats: LiveStatsResponse | null;
   cloudUser: CloudUser | null;
   localVerifiedKeys: number;
@@ -16,6 +17,7 @@ export interface GlobalStatsBarProps {
 }
 
 export const GlobalStatsBar: React.FC<GlobalStatsBarProps> = ({
+  isCloudEnabled,
   liveStats,
   cloudUser,
   localVerifiedKeys,
@@ -26,6 +28,30 @@ export const GlobalStatsBar: React.FC<GlobalStatsBarProps> = ({
   onOpenCompetitions,
   onOpenAccount,
 }) => {
+  if (!isCloudEnabled) {
+    return (
+      <footer
+        aria-label="Global stats bar"
+        className={`kt-footer border-t border-hairline bg-surface/80 px-4 sm:px-6 py-3 transition-opacity duration-200 ${
+          isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
+        }`}
+      >
+        <div className="max-w-[960px] mx-auto flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs text-mute tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              <strong className="text-ink font-medium">{formatHours(localUserSeconds)}</strong>{' '}
+              practiced
+              {localVerifiedKeys > 0 &&
+                `, ${localVerifiedKeys.toLocaleString()} keystrokes tracked by camera`}
+            </span>
+          </span>
+          <span>Saved in this browser. Nothing is uploaded.</span>
+        </div>
+      </footer>
+    );
+  }
+
   const isOnline = liveStats !== null;
   const globalKeys = liveStats?.globalVerifiedKeystrokes ?? localVerifiedKeys;
   const globalHoursSec = liveStats ? liveStats.globalHoursPracticed * 3600 : localAllUsersSeconds;
@@ -37,7 +63,7 @@ export const GlobalStatsBar: React.FC<GlobalStatsBarProps> = ({
   return (
     <footer
       aria-label="Global stats bar"
-      className={`border-t border-hairline bg-surface/80 px-4 sm:px-6 py-3 transition-opacity duration-200 ${
+      className={`kt-footer border-t border-hairline bg-surface/80 px-4 sm:px-6 py-3 transition-opacity duration-200 ${
         isZenActive ? 'opacity-20 hover:opacity-100' : 'opacity-100'
       }`}
     >

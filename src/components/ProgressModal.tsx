@@ -73,12 +73,14 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {(weakCharCount > 0 || weakBigramCount > 0) && (
+            {(weakCharCount > 0 ||
+              weakBigramCount > 0 ||
+              Object.keys(user.keyStats ?? {}).length > 0) && (
               <button
                 type="button"
                 onClick={onResetWeaknesses}
                 className="btn-secondary"
-                title={`Clear ${weakCharCount} weak characters and ${weakBigramCount} weak bigrams`}
+                title={`Clear key mastery, ${weakCharCount} weak characters and ${weakBigramCount} weak bigrams`}
               >
                 Reset weaknesses
               </button>

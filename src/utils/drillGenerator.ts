@@ -127,6 +127,9 @@ const CODE_SNIPPETS_BY_MODE: Record<CodeDrillMode, string[]> = {
   code_bash: BASH_SNIPPETS,
 };
 
+/** In a single-key drill, words with the key outweigh the rest three to one. */
+const FOCUS_WORD_RATIO = 3;
+
 const PUNCTUATION_SUFFIXES = [',', '.', ';', ':', '!', '?'];
 
 function applyDecorations(word: string, index: number, options?: Partial<DrillOptions>): string {
@@ -177,6 +180,17 @@ export function generateMoreWords(
     }
     return { word, weight };
   });
+
+  const focusKey = mode === 'weakness' ? options?.focusKey?.toLowerCase() : undefined;
+  if (focusKey) {
+    const focused = scored.filter((s) => s.word.toLowerCase().includes(focusKey));
+    const sum = (items: typeof scored) => items.reduce((acc, s) => acc + s.weight, 0);
+    const focusedWeight = sum(focused);
+    if (focusedWeight > 0) {
+      const boost = ((sum(scored) - focusedWeight) * FOCUS_WORD_RATIO) / focusedWeight;
+      for (const item of focused) item.weight *= Math.max(1, boost);
+    }
+  }
 
   const totalWeight = scored.reduce((acc, s) => acc + s.weight, 0);
   const chosen: string[] = [];
