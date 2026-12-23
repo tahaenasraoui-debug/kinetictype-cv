@@ -29,6 +29,9 @@ export interface ComputeSessionSummaryOutput {
   updatedWeakBigrams: Record<string, number>;
 }
 
+const SINGLE_LETTER = /^\p{L}$/u;
+const LETTER_PAIR = /^\p{L}{2}$/u;
+
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 function decayWeaknessMap(prev: Record<string, number>): Record<string, number> {
@@ -73,7 +76,9 @@ export function computeSessionSummary(
   const totalKeystrokes = rawRecords.length;
   const rawCorrectChars = rawRecords.filter((r) => r.isCharCorrect).length;
   const errorKeystrokes = totalKeystrokes - rawCorrectChars;
-  const finalCorrectChars = finalCharRecords.filter((r) => r.isCharCorrect).length;
+  const finalCorrectChars = finalCharRecords.filter(
+    (r) => r.isCharCorrect && !r.isAutoInserted
+  ).length;
 
   const rawWpm = Math.round(totalKeystrokes / 5 / (safeDur / 60));
   const netWpm = Math.round(finalCorrectChars / 5 / (safeDur / 60));
@@ -115,9 +120,7 @@ export function computeSessionSummary(
       ? Math.round(
           (visionRecords.filter((r) => r.isFingerCorrect).length / visionRecords.length) * 100
         )
-      : hasVision
-        ? 100
-        : null;
+      : null;
 
   const totalTravelKeys = hasVision
     ? visionRecords.reduce((acc, r) => acc + r.travelDistanceKeys, 0)
@@ -128,9 +131,7 @@ export function computeSessionSummary(
   const efficiencyRatio =
     hasVision && totalTravelKeys > 0
       ? Math.min(100, Math.round((optimalTravelKeys / totalTravelKeys) * 100))
-      : hasVision
-        ? 100
-        : null;
+      : null;
 
   const avgHomeRowDriftKeys =
     hasVision && homeDriftSamples.length > 0
@@ -244,13 +245,13 @@ export function computeSessionSummary(
 
     const ch = r.expectedChar.toLowerCase();
     const hasMistake = !r.isCharCorrect || (r.hasVision && !r.isFingerCorrect);
-    if (/[a-z]/.test(ch)) {
+    if (SINGLE_LETTER.test(ch)) {
       updateWeakness(updatedWeakChars, ch, hasMistake);
     }
 
     if (idx > 0) {
       const bg = (rawRecords[idx - 1].expectedChar + r.expectedChar).toLowerCase();
-      if (/^[a-z]{2}$/.test(bg)) {
+      if (LETTER_PAIR.test(bg)) {
         const isSlowBigram = r.interKeyMs > Math.max(320, meanLat * 1.65);
         updateWeakness(updatedWeakBigrams, bg, hasMistake || isSlowBigram);
       }

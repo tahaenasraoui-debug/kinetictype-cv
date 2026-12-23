@@ -264,6 +264,8 @@ export interface DrillOptions {
   bookId?: string;
   bookChapterIndex?: number;
   contestCadence?: ContestCadence;
+  /** Letter the weakness drill concentrates on, when the typist picked one. */
+  focusKey?: string | null;
 }
 
 export interface KeyDef {
@@ -320,6 +322,8 @@ export interface KeystrokeEventRecord {
   isShiftHandCorrect?: boolean;
   wasBackspaced?: boolean;
   isTrusted?: boolean;
+  /** Inserted by auto-indent, so it must not count toward typing speed. */
+  isAutoInserted?: boolean;
   ulnarAngleDeg?: number;
   replayFrames?: HandLandmarkFrame[];
 }
@@ -383,6 +387,13 @@ export interface SessionSummary {
   language?: LanguageCode;
 }
 
+/** Rolling per-letter totals; may be fractional because old samples are halved. */
+export interface KeyStat {
+  hits: number;
+  misses: number;
+  totalMs: number;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -398,6 +409,7 @@ export interface UserProfile {
   sessions: SessionSummary[];
   weakChars: Record<string, number>;
   weakBigrams: Record<string, number>;
+  keyStats?: Record<string, KeyStat>;
   bookProgress?: Record<string, BookProgressEntry>;
 }
 

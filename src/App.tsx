@@ -19,7 +19,10 @@ import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 import { TypingArena } from './components/TypingArena';
 import { VirtualKeyboard } from './components/VirtualKeyboard';
 import { WebcamPip } from './components/WebcamPip';
+import { useCloudSession } from './hooks/useCloudSession';
+import { useDialogFocus } from './hooks/useDialogFocus';
 import { useHandTracker } from './hooks/useHandTracker';
+import { useHandView } from './hooks/useHandView';
 import { useTypingSession } from './hooks/useTypingSession';
 import type {
   BookProgressEntry,
@@ -39,19 +42,15 @@ import type {
   SoundPresetId,
   SoundSettings,
   ThemePackId,
+  UserProfile,
 } from './types';
 import type { TelemetryBatchPayload } from './utils/antiCheat';
 import {
-  type CloudUser,
-  type LiveStatsResponse,
   enqueuePendingBatch,
-  fetchAuthMe,
   fetchBookProgressFromCloud,
   fetchCustomLayoutsFromCloud,
-  fetchLiveStats,
   flushPendingBatches,
   isTestRuntime,
-  sendHeartbeat,
   submitContestRun,
   submitTelemetryBatch,
   syncBookProgressToCloud,
@@ -129,8 +128,14 @@ export function App() {
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
   const [showCompetitionsModal, setShowCompetitionsModal] = useState(false);
-  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
-  const [liveStats, setLiveStats] = useState<LiveStatsResponse | null>(null);
+  const {
+    isEnabled: isCloudEnabled,
+    cloudUser,
+    setCloudUser,
+    liveStats,
+    refreshLiveStats,
+    refreshUser,
+  } = useCloudSession();
   const [layoutModalTab, setLayoutModalTab] = useState<LayoutEditorTab | null>(null);
   const showLayoutModal = layoutModalTab !== null;
   const [showPip, setShowPip] = useState(true);
@@ -225,18 +230,25 @@ export function App() {
     quadRef,
   });
 
-  const isModalOpen =
-    showCalibModal ||
-    showProgressModal ||
-    showCustomModal ||
-    showProfileModal ||
-    showSoundModal ||
-    showCommandPalette ||
-    showSupportModal ||
-    showAccountModal ||
-    showLeaderboardModal ||
-    showCompetitionsModal ||
-    showLayoutModal;
+  const openDialogKey =
+    Object.entries({
+      calibration: showCalibModal,
+      progress: showProgressModal,
+      customText: showCustomModal,
+      profiles: showProfileModal,
+      sound: showSoundModal,
+      palette: showCommandPalette,
+      support: showSupportModal,
+      account: showAccountModal,
+      leaderboard: showLeaderboardModal,
+      competitions: showCompetitionsModal,
+      layout: showLayoutModal,
+    }).find(([, isOpen]) => isOpen)?.[0] ?? null;
+  const isModalOpen = openDialogKey !== null;
+  useDialogFocus(openDialogKey);
+
+  const isCameraActive = trackerStatus === 'active' && !isDemoMode;
+  const handView = useHandView(isCameraActive, latestFrameRef, homography, activeUser.fineTune);
 
   // Global Escape handler while any modal is open
   useEffect(() => {
@@ -259,37 +271,6 @@ export function App() {
     window.addEventListener('keydown', onEscape);
     return () => window.removeEventListener('keydown', onEscape);
   }, [isModalOpen]);
-
-  // Background cloud session restore, presence heartbeat & live global stats polling
-  useEffect(() => {
-    if (isTestRuntime()) return;
-    let active = true;
-    const syncLive = async () => {
-      await sendHeartbeat();
-      const [meRes, statsRes] = await Promise.all([fetchAuthMe(), fetchLiveStats()]);
-      if (!active) return;
-      if (meRes.ok) {
-        setCloudUser(meRes.data.user);
-        if (meRes.data.user) {
-          void flushPendingBatches();
-        }
-      }
-      if (statsRes.ok) {
-        setLiveStats(statsRes.data);
-      }
-    };
-    void syncLive();
-    const timer = window.setInterval(() => {
-      void sendHeartbeat();
-      void fetchLiveStats().then((r) => {
-        if (active && r.ok) setLiveStats(r.data);
-      });
-    }, 20_000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, []);
 
   // Pull & merge synced book progress and custom layouts when signed in
   useEffect(() => {
@@ -358,8 +339,7 @@ export function App() {
     (
       summary: SessionSummary,
       practicedSec: number,
-      updatedWeakChars: Record<string, number>,
-      updatedWeakBigrams: Record<string, number>,
+      adaptive: Pick<UserProfile, 'weakChars' | 'weakBigrams' | 'keyStats'>,
       telemetryBatch?: TelemetryBatchPayload
     ) => {
       let updatedBookEntry: BookProgressEntry | null = null;
@@ -400,8 +380,7 @@ export function App() {
               (u.verifiedKeystrokes ?? 0) + (summary.verifiedKeystrokesDelta ?? 0),
             bestWpm: Math.max(u.bestWpm, summary.netWpm),
             sessions: [...u.sessions, summary],
-            weakChars: updatedWeakChars,
-            weakBigrams: updatedWeakBigrams,
+            ...adaptive,
             bookProgress: nextBookProgress,
           };
         }),
@@ -424,12 +403,8 @@ export function App() {
                 'success',
                 `Contest ranked: ${res.data.score} pts (Rating ${res.data.newEloRating} ${res.data.ratingTier})`
               );
-              void fetchAuthMe().then((me) => {
-                if (me.ok) setCloudUser(me.data.user);
-              });
-              void fetchLiveStats().then((r) => {
-                if (r.ok) setLiveStats(r.data);
-              });
+              void refreshUser();
+              void refreshLiveStats();
             }
           });
         } else if (telemetryBatch && summary.antiCheat?.eligibleForGlobalLeaderboard) {
@@ -439,24 +414,16 @@ export function App() {
               return;
             }
             if (res.ok && res.data.accepted) {
-              void fetchAuthMe().then((me) => {
-                if (me.ok) setCloudUser(me.data.user);
-              });
-              void fetchLiveStats().then((r) => {
-                if (r.ok) setLiveStats(r.data);
-              });
+              void refreshUser();
+              void refreshLiveStats();
             }
           });
         } else if (practicedSec > 0) {
-          void syncPracticeHours(practicedSec).then(() => {
-            void fetchLiveStats().then((r) => {
-              if (r.ok) setLiveStats(r.data);
-            });
-          });
+          void syncPracticeHours(practicedSec).then(refreshLiveStats);
         }
       }
     },
-    [activeUser.bookProgress, cloudUser, showToast]
+    [activeUser.bookProgress, cloudUser, refreshLiveStats, refreshUser, showToast]
   );
 
   const handlePartialPractice = useCallback((practicedSec: number) => {
@@ -708,6 +675,13 @@ export function App() {
     [persisted.drillOptions.bookChapterIndex, persisted.drillOptions.bookId]
   );
 
+  /** Starts a drill, concentrating it on one letter when focusKey is set. */
+  const startDrill = (nextMode: DrillMode, focusKey: string | null) => {
+    const nextOpts: DrillOptions = { ...persisted.drillOptions, focusKey };
+    setPersisted((prev) => ({ ...prev, drillOptions: nextOpts }));
+    resetTest(nextMode, nextOpts);
+  };
+
   const selectDrillMode = (nextMode: DrillMode) => {
     if (getCategoryForDrillMode(nextMode) === 'words') {
       setLastWordMode(nextMode);
@@ -717,7 +691,7 @@ export function App() {
     if (nextMode === 'custom') {
       setShowCustomModal(true);
     }
-    resetTest(nextMode);
+    startDrill(nextMode, null);
   };
 
   const selectThemePack = (themeId: ThemePackId) => {
@@ -782,6 +756,7 @@ export function App() {
         customLayouts={persisted.customLayouts ?? []}
         liveRunSec={liveRunSec}
         soundSettings={soundSettings}
+        isCloudEnabled={isCloudEnabled}
         cloudUser={cloudUser}
         onChangeLayout={(layout) => updateActiveUser({ layout })}
         onOpenLayoutEditor={() => setLayoutModalTab('visual')}
@@ -797,8 +772,6 @@ export function App() {
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
         onOpenAccount={() => setShowAccountModal(true)}
         onOpenSupport={() => setShowSupportModal(true)}
-        onExportBackup={handleExportBackup}
-        onImportBackup={handleImportBackup}
       />
 
       {/* Camera setup strip */}
@@ -853,7 +826,7 @@ export function App() {
       )}
 
       {/* Main content area */}
-      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+      <main className="flex-1 min-w-0 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
         {/* 2-tier Obsidian + Keybr practice controls */}
         <div
           className={`space-y-3 kt-zen-fade ${
@@ -862,7 +835,7 @@ export function App() {
         >
           {/* Tier 1: Practice categories + global utilities */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="kt-control-row flex flex-wrap items-center gap-1">
               {PRACTICE_CATEGORIES.map((cat) => {
                 const active = activeCategory === cat.id;
                 return (
@@ -893,7 +866,7 @@ export function App() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="kt-control-row flex flex-wrap items-center gap-2 text-sm">
               <select
                 aria-label="Shadow Pacemaker WPM"
                 value={pacerWpm}
@@ -953,7 +926,7 @@ export function App() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               {activeCategory === 'words' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="kt-control-row flex flex-wrap items-center gap-1">
                     {WORD_MODES.map((m) => (
                       <button
                         key={m.id}
@@ -968,7 +941,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="kt-control-row flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Word language"
                       value={activeLanguage}
@@ -1019,7 +992,7 @@ export function App() {
 
               {activeCategory === 'themes' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="kt-control-row flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Theme pack"
                       value={activeThemeId}
@@ -1039,7 +1012,7 @@ export function App() {
                       {getThemePack(activeThemeId).description}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="kt-control-row flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1072,7 +1045,7 @@ export function App() {
 
               {activeCategory === 'code' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="kt-control-row flex flex-wrap items-center gap-1.5">
                     {CODE_MODES.map((cm) => (
                       <button
                         key={cm.id}
@@ -1104,7 +1077,7 @@ export function App() {
 
               {activeCategory === 'books' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="kt-control-row flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Open-source book"
                       value={activeBookInfo.book.id}
@@ -1149,7 +1122,7 @@ export function App() {
 
               {activeCategory === 'contest' && (
                 <>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="kt-control-row flex flex-wrap items-center gap-1.5">
                     {(
                       [
                         ['daily', 'Daily · Div. 3'],
@@ -1172,7 +1145,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="kt-control-row flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Word language"
                       value={activeLanguage}
@@ -1210,6 +1183,7 @@ export function App() {
         {runStatus === 'finished' && lastSummary ? (
           <AnalyticsReport
             summary={lastSummary}
+            isCloudEnabled={isCloudEnabled}
             mistakeRecords={mistakeRecords}
             keys={keys}
             layoutScale={layoutScale}
@@ -1222,9 +1196,13 @@ export function App() {
           <div className="flex flex-col gap-5">
             <KeyMasteryStrip
               keys={keys}
-              weakChars={activeUser.weakChars}
-              sessionsCount={activeUser.sessions.length}
+              keyStats={activeUser.keyStats ?? {}}
+              focusKey={mode === 'weakness' ? (persisted.drillOptions.focusKey ?? null) : null}
               isZenActive={isZenActive}
+              onPracticeKey={(letter) => {
+                setLastWordMode('weakness');
+                startDrill('weakness', letter);
+              }}
               onPracticeWeakness={() => selectDrillMode('weakness')}
             />
 
@@ -1232,7 +1210,7 @@ export function App() {
               mode={mode}
               language={activeLanguage}
               contextLabel={contextLabel}
-              isCameraVerified={trackerStatus === 'active' && !isDemoMode}
+              handView={handView}
               promptText={promptText}
               typedText={typedText}
               elapsedSec={elapsedSec}
@@ -1289,6 +1267,7 @@ export function App() {
       <video ref={videoRef} playsInline muted className="hidden" />
 
       <GlobalStatsBar
+        isCloudEnabled={isCloudEnabled}
         liveStats={liveStats}
         cloudUser={cloudUser}
         localVerifiedKeys={localVerifiedKeys}
@@ -1379,6 +1358,8 @@ export function App() {
         onClose={() => setShowProfileModal(false)}
         activeUser={activeUser}
         usersCount={persisted.users.length}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
         onCreateProfile={(name) => {
           const created = createDefaultProfile(name, {
             layout: activeUser.layout,
@@ -1425,6 +1406,7 @@ export function App() {
       <CommandPaletteModal
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
+        isCloudEnabled={isCloudEnabled}
         onSelectDrillMode={selectDrillMode}
         onSelectTheme={selectThemePack}
         onSelectBook={(bookId) => {
@@ -1463,9 +1445,7 @@ export function App() {
           setCloudUser(user);
           if (!isTestRuntime()) {
             if (user) void flushPendingBatches();
-            void fetchLiveStats().then((r) => {
-              if (r.ok) setLiveStats(r.data);
-            });
+            void refreshLiveStats();
           }
         }}
       />
@@ -1481,6 +1461,7 @@ export function App() {
       <CompetitionsModal
         isOpen={showCompetitionsModal}
         onClose={() => setShowCompetitionsModal(false)}
+        isCloudEnabled={isCloudEnabled}
         language={activeLanguage}
         activeCadence={activeContestCadence}
         onChangeLanguage={handleChangeLanguage}

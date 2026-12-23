@@ -70,6 +70,14 @@ export function isTestRuntime(): boolean {
   return false;
 }
 
+/**
+ * Whether this build has an API to talk to. The public site is static, so accounts and
+ * leaderboards stay hidden there. Dev builds always count: Vite proxies /v1 to the local API.
+ */
+export function isCloudConfigured(): boolean {
+  return Boolean(import.meta.env.VITE_API_BASE_URL) || import.meta.env.DEV;
+}
+
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL as string | undefined;
   return configured ? configured.replace(/\/+$/, '') : '';

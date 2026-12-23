@@ -13,6 +13,21 @@ import { MEDIAPIPE_WASM_VERSION } from '../utils/constants';
 import { DemoHandSimulator } from '../utils/demoHandSimulator';
 import { HandRingBuffer, assignHandLandmarks } from '../utils/sensorFusion';
 
+/** Consecutive failed detections before tracking is declared broken (about half a second). */
+const MAX_DETECT_FAILURES = 30;
+
+const CAMERA_ERRORS: Record<string, string> = {
+  NotAllowedError: 'Camera access is blocked. Allow it in your browser’s site settings.',
+  NotFoundError: 'No camera found. Connect one and try again.',
+  NotReadableError: 'Another app is using the camera. Close it and try again.',
+};
+
+function describeCameraError(err: unknown): string {
+  // DOMException is not an Error instance in every browser, so read the fields directly
+  const { name = '', message = '' } = (err ?? {}) as { name?: string; message?: string };
+  return CAMERA_ERRORS[name] ?? (message || 'The camera could not be started.');
+}
+
 export type TrackerStatus = 'idle' | 'loading' | 'active' | 'fallback';
 
 export interface UseHandTrackerOptions {
@@ -31,6 +46,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const landmarkerRef = useRef<HandLandmarkerType | null>(null);
+  const landmarkerDelegateRef = useRef<'GPU' | 'CPU'>('GPU');
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const rvfcRef = useRef<number | null>(null);
@@ -115,6 +131,15 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
     setFps(0);
   }, [releaseLoopsAndStream]);
 
+  const failCamera = useCallback(
+    (message: string) => {
+      stopCamera();
+      setErrorMsg(message);
+      setStatus('fallback');
+    },
+    [stopCamera]
+  );
+
   const startDemoMode = useCallback(() => {
     startSeqRef.current += 1;
     const seq = startSeqRef.current;
@@ -186,9 +211,14 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
           ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
         };
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: videoConstraints,
-          audio: false,
+        const requestStream = (video: MediaTrackConstraints) =>
+          navigator.mediaDevices.getUserMedia({ video, audio: false });
+        const stream = await requestStream(videoConstraints).catch((err: unknown) => {
+          // The remembered camera may have been replaced; any other camera beats none
+          const name = (err as { name?: string } | null)?.name;
+          if (!deviceId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw err;
+          const { deviceId: _missing, ...anyCamera } = videoConstraints;
+          return requestStream(anyCamera);
         });
 
         if (!isMountedRef.current || startSeq !== startSeqRef.current) {
@@ -197,6 +227,11 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
         }
 
         streamRef.current = stream;
+        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (startSeq === startSeqRef.current) {
+            failCamera('The camera was disconnected. Reconnect it, then enable it again.');
+          }
+        });
         void refreshDevices();
 
         if (videoRef.current) {
@@ -243,8 +278,9 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
             return;
           }
           landmarkerRef.current = landmarker;
-          setDelegate(activeDelegate);
+          landmarkerDelegateRef.current = activeDelegate;
         }
+        setDelegate(landmarkerDelegateRef.current);
 
         if (!isMountedRef.current || startSeq !== startSeqRef.current) {
           releaseLoopsAndStream();
@@ -254,6 +290,7 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
         setStatus('active');
 
         let lastVideoTime = -1;
+        let detectFailures = 0;
         const recordCameraFrame = createFpsMeter(performance.now());
 
         const processFrame = () => {
@@ -265,7 +302,24 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
           if (video.currentTime === lastVideoTime) return;
           lastVideoTime = video.currentTime;
 
-          const res = detector.detectForVideo(video, now);
+          let res: ReturnType<HandLandmarkerType['detectForVideo']>;
+          try {
+            res = detector.detectForVideo(video, now);
+            detectFailures = 0;
+          } catch {
+            // One bad frame is survivable; a run of them means the detector itself is lost
+            detectFailures += 1;
+            if (detectFailures >= MAX_DETECT_FAILURES) {
+              landmarkerRef.current = null;
+              try {
+                detector.close();
+              } catch {
+                // A lost GPU context can make close() throw too; there is nothing left to free
+              }
+              failCamera('Hand tracking stopped working. Enable the camera to restart it.');
+            }
+            return;
+          }
           const landmarksList: Point3D[][] = (res.landmarks ?? []).map((lmList) =>
             lmList.map((p) => ({ x: p.x, y: p.y, z: p.z }))
           );
@@ -308,14 +362,12 @@ export function useHandTracker({ orientationRef, homeCentersRef, quadRef }: UseH
       } catch (err) {
         releaseLoopsAndStream();
         if (!isMountedRef.current || startSeq !== startSeqRef.current) return;
-        const message =
-          err instanceof Error ? err.message : 'Camera permission denied or no webcam found.';
-        setErrorMsg(message);
+        setErrorMsg(describeCameraError(err));
         setDelegate(null);
         setStatus('fallback');
       }
     },
-    [createFpsMeter, orientationRef, refreshDevices, releaseLoopsAndStream]
+    [createFpsMeter, failCamera, orientationRef, refreshDevices, releaseLoopsAndStream]
   );
 
   useEffect(() => {

@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { Hand, RefreshCw } from 'lucide-react';
 import type { DrillMode, LanguageCode } from '../types';
 import { isCodeDrillMode } from '../utils/drillGenerator';
 import { getLanguageDefinition } from '../utils/languageWords';
+import type { HandView } from '../utils/sensorFusion';
+
+const HAND_VIEW_LABELS: Record<HandView, string> = {
+  both: 'Both hands in view',
+  one: 'One hand in view',
+  none: 'No hands in view',
+  'off-keyboard': 'Hands are outside the calibrated keys. Recalibrate.',
+};
 
 export interface TypingArenaProps {
   mode: DrillMode;
   language?: LanguageCode;
   contextLabel?: string | null;
-  isCameraVerified?: boolean;
+  /** What the camera sees, or null when no real camera is running. */
+  handView?: HandView | null;
   promptText: string;
   typedText: string;
   elapsedSec: number;
@@ -26,7 +35,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
   mode,
   language = 'en',
   contextLabel = null,
-  isCameraVerified = false,
+  handView = null,
   promptText,
   typedText,
   elapsedSec,
@@ -83,7 +92,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
           <div
             title={
               liveFormScore === null
-                ? 'Enable camera or simulate hands to measure finger form'
+                ? 'Not measured. Turn on the camera and keep both hands in view.'
                 : 'Canonical finger match rate'
             }
           >
@@ -135,13 +144,18 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         className="border-y border-hairline py-7 cursor-text"
         onClick={() => imeInputRef.current?.focus()}
       >
-        {(contextLabel || isCameraVerified) && (
+        {(contextLabel || handView) && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-xs text-mute">
             {contextLabel ? <span>{contextLabel}</span> : <span />}
-            {isCameraVerified && (
-              <span className="inline-flex items-center gap-1 text-accent tabular-nums">
-                <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Camera +1 verified</span>
+            {handView && (
+              <span
+                role="status"
+                className={`inline-flex items-center gap-1 ${
+                  handView === 'both' ? 'text-accent' : 'text-danger'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>{HAND_VIEW_LABELS[handView]}</span>
               </span>
             )}
           </div>
@@ -150,7 +164,11 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
           ref={imeInputRef}
           type="text"
           data-typing-sink="true"
-          aria-label="Typing input for IME and dead keys"
+          aria-label="Typing input for on-screen keyboards, IME and dead keys"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
           onCompositionEnd={(e) => {
             const committed = e.data;
             if (committed) onComposedInput?.(committed);
@@ -158,8 +176,12 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
           }}
           onInput={(e) => {
             const nativeEvt = e.nativeEvent as InputEvent | undefined;
-            if (!nativeEvt?.isComposing) {
-              e.currentTarget.value = '';
+            if (nativeEvt?.isComposing) return;
+            e.currentTarget.value = '';
+            // Physical keys are handled on keydown and never get here. On-screen keyboards that
+            // report no usable key only announce themselves through this event.
+            if (nativeEvt?.inputType === 'insertText' && nativeEvt.data) {
+              onComposedInput?.(nativeEvt.data);
             }
           }}
           className="sr-only"
@@ -178,7 +200,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
             ref={trackRef}
             className={`select-none kt-arena-track ${
               isCodeOrCustom
-                ? 'font-mono text-lg leading-[1.6] whitespace-pre-wrap'
+                ? 'font-mono text-lg leading-[1.6] whitespace-pre-wrap [tab-size:4]'
                 : isNonLatin
                   ? 'font-sans text-2xl sm:text-[28px] leading-[1.75]'
                   : 'font-mono text-2xl sm:text-[28px] leading-[1.65]'

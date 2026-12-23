@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Pause, Play } from 'lucide-react';
 import type {
   CalibrationFineTune,
@@ -15,6 +15,7 @@ import { computeKeyboardSvgHeight } from '../utils/uiHelpers';
 
 export interface AnalyticsReportProps {
   summary: SessionSummary;
+  isCloudEnabled: boolean;
   mistakeRecords: KeystrokeEventRecord[];
   keys: KeyDef[];
   layoutScale?: LayoutScale;
@@ -26,6 +27,7 @@ export interface AnalyticsReportProps {
 
 export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
   summary,
+  isCloudEnabled,
   mistakeRecords,
   keys,
   layoutScale = { cols: 15, rows: 5 },
@@ -35,10 +37,16 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
   onRestart,
 }) => {
   const svgH = computeKeyboardSvgHeight(layoutScale, 900);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const [selectedMistakeIdx, setSelectedMistakeIdx] = useState(0);
   const [replayFrameIdx, setReplayFrameIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.25 | 0.5 | 1>(0.5);
+
+  // The arena just disappeared: announce the result, and make "Start next run" the next Tab stop
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const activeMistake = mistakeRecords[selectedMistakeIdx] ?? null;
   const replayFrames = activeMistake?.replayFrames ?? [];
@@ -66,18 +74,27 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
     ? (activeMistake.actualKeyDef ?? activeMistake.keyDef)
     : null;
 
+  const wasCameraOff = summary.antiCheat?.flags.includes('no_camera') ?? true;
+  const unmeasuredReason = wasCameraOff ? 'Camera off' : 'Hands not seen';
+
   const trackingSource = summary.hasVision
     ? summary.isDemoVision
       ? 'Simulated hands'
-      : 'Camera tracking'
-    : 'Keyboard only';
+      : `Camera saw ${summary.antiCheat?.visionCoveragePct ?? 0}% of keystrokes`
+    : wasCameraOff
+      ? 'Keyboard only'
+      : 'Camera on, but it saw no hands';
 
   return (
     <div className="w-full space-y-8 pb-12">
       {/* Run summary header + primary CTA */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold text-ink">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-xl font-semibold text-ink outline-none"
+          >
             Run summary: {summary.totalKeystrokes} keystrokes in {summary.durationSec}s
           </h1>
           <p className="text-sm text-mute max-w-[65ch] tabular-nums">
@@ -89,17 +106,19 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
             {summary.antiCheat
               ? summary.antiCheat.eligibleForGlobalLeaderboard
                 ? ` · +${summary.antiCheat.verifiedKeystrokes} camera-verified keystrokes`
-                : ' · Local practice only (physical camera required for +1 leaderboard)'
+                : isCloudEnabled
+                  ? ' · Not ranked: rankings need the camera to see your hands'
+                  : ''
               : ''}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={onTrainWeaknesses} className="btn-primary">
-            Practice weak keys
-          </button>
-          <button type="button" onClick={onRestart} className="btn-secondary">
+          <button type="button" onClick={onRestart} className="btn-primary">
             Start next run
+          </button>
+          <button type="button" onClick={onTrainWeaknesses} className="btn-secondary">
+            Practice weak keys
           </button>
         </div>
       </div>
@@ -130,7 +149,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
             {summary.formCompliancePct === null ? 'N/A' : `${summary.formCompliancePct}%`}
           </div>
           <div className="text-xs text-ash mt-1">
-            {summary.formCompliancePct === null ? 'Camera off' : 'Canonical finger match'}
+            {summary.formCompliancePct === null ? unmeasuredReason : 'Canonical finger match'}
           </div>
         </div>
         <div>
@@ -151,7 +170,7 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
           </div>
           <div className="text-xs text-ash tabular-nums mt-1">
             {summary.efficiencyRatio === null
-              ? 'Camera off'
+              ? unmeasuredReason
               : `${summary.totalTravelKeys.toFixed(1)}u vs ${summary.optimalTravelKeys.toFixed(1)}u`}
           </div>
         </div>
@@ -165,8 +184,8 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
             <h2 className="text-base font-semibold text-ink">Frequent wrong-finger keys</h2>
             {!summary.hasVision ? (
               <p className="text-sm text-mute max-w-[65ch]">
-                Hand tracking was off for this run. Enable your camera or simulate hands to measure
-                finger selection.
+                No finger was measured in this run. Turn on the camera and keep both hands in view,
+                or simulate hands to see how it works.
               </p>
             ) : summary.badHabits.length === 0 ? (
               <div className="p-3 rounded-lg bg-[#0e261c] border border-accent-border text-accent text-sm flex items-center gap-2">
@@ -497,7 +516,9 @@ export const AnalyticsReport: React.FC<AnalyticsReportProps> = ({
             <div className="py-12 border border-dashed border-hairline rounded-lg text-center text-sm text-ash">
               {summary.hasVision
                 ? 'No wrong-finger mistakes recorded in this run'
-                : 'Enable camera tracking or simulate hands to record skeleton replays'}
+                : wasCameraOff
+                  ? 'Enable camera tracking or simulate hands to record skeleton replays'
+                  : 'Keep both hands in the camera view to record skeleton replays'}
             </div>
           )}
         </section>
